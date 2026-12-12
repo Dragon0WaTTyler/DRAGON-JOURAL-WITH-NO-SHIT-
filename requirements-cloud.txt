@@ -1,0 +1,16 @@
+# Candidate direct versions observed locally on 2026-12-12, within the existing
+# runtime contract. Linux/Python 3.12 qualification is still required.
+# Transitive and OS packages are recorded by setup, not claimed to be locked.
+-r requirements.txt
+Pillow==12.2.0
+reportlab==5.0.1
+pypdf==6.14.2
+PyYAML==6.0.3
+jsonschema==4.26.0
+weasyprint==68.1
+markdown-it-py==4.2.0
+tzdata==2026.3
+arabic-reshaper==3.0.1
+python-bidi==0.6.10
+trafilatura==2.2.0
+pytest==9.0.3

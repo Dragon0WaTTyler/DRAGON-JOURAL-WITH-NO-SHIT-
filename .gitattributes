@@ -8,3 +8,5 @@
 # V5 archive read-back is byte-exact. Preserve every dated edition artifact,
 # including JSON/HTML/Markdown generated with Windows line endings.
 editions/** -text
+# The Cover Director verifies this vendored authority by its exact SHA-256.
+design/skills/alousbou.cover.v2.md -text

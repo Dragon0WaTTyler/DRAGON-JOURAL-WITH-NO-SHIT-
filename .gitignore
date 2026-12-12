@@ -3,6 +3,12 @@ __pycache__/
 tools/
 infra/searxng/.env
 
+# Local environment values and authentication must never travel with a checkout.
+/.env
+/.env.*
+!/.env.example
+/.codex/
+
 # Local, generated evidence. These artifacts are reproducible or machine-local
 # and must never be confused with source-controlled V4 historical editions.
 # Provider trial evidence remains local and hash-bound for human review; it is

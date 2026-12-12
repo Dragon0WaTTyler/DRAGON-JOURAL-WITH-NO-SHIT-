@@ -33,3 +33,15 @@ The separate machine chaos receipt at
 `acceptance/machine/failure-injection/receipt.json` records 34 scenarios and
 152 passing targeted tests for the same current runtime fingerprint. It remains
 machine evidence only until a human review is recorded.
+
+## 2026-12-12 Codex Cloud readiness check
+
+The historical baseline above is retained. On the current local Windows
+checkout, Python 3.14.5, the same safe pytest command produced **738 passed,
+2 skipped** before readiness edits and **739 passed, 2 skipped** afterward.
+The additional test checks one canonical cover across Arabic HTML/PDF/EPUB.
+It also passed with explicit real EPUBCheck validation enabled. These are local
+safe checks, not new editorial-provider or production evidence.
+
+`docs/CODEX-CLOUD-VERIFICATION.md` records the shared-environment pip-check
+failure, unchanged legacy render skips and pending Linux/cloud validation.

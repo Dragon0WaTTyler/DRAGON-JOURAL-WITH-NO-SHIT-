@@ -18,6 +18,9 @@ They must not be disabled until the acceptance steps in
 - Local operating contract: `docs/LOCAL-AUTOMATION.md`
 - Migration audit: `docs/LOCAL-MIGRATION-AUDIT.md`
 - Legacy V4 contract: `SPEC-v1.md`
+- Canonical roadmap: `docs/PRODUCTION-TO-EVOLUTION-STATUS.md`
+- Codex Cloud readiness and first validation task: `docs/CODEX-CLOUD-MIGRATION.md`
+- Cover Skill integration and lineage: `docs/COVER-SKILL-INTEGRATION.md`
 
 ## V5 architecture
 
