@@ -10,29 +10,55 @@ fi
 python_bin="${DRAGON_SETUP_PYTHON:-python3.12}"
 "$python_bin" -c 'import sys; assert sys.version_info[:2] == (3, 12), "Select Python 3.12"'
 
-elevate=()
-if [[ "$EUID" -ne 0 ]]; then elevate=(sudo -n); fi
-package_manager=(apt-get)
-if [[ -x /usr/local/bin/cloud-agent-packages ]]; then
-  package_manager=(/usr/local/bin/cloud-agent-packages)
-fi
-"${elevate[@]}" "${package_manager[@]}" update
-# Reuses the native rendering packages in .github/workflows/test.yml, adding
-# Arabic families, the existing EPUBCheck gate and portable PDF inspection.
-package_options=()
-if [[ "${package_manager[0]}" == apt-get ]]; then
-  package_options=(-y --no-install-recommends)
-fi
-"${elevate[@]}" "${package_manager[@]}" install "${package_options[@]}" \
-  ca-certificates curl unzip git python3-venv fontconfig default-jre-headless poppler-utils \
-  libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 \
-  fonts-dejavu-core fonts-liberation fonts-noto-core fonts-hosny-amiri
-fc-cache -f
+# System changes use existing authority only. Non-root sudo is opt-in and
+# noninteractive; absence of sudo is harmless when capabilities already exist.
+install_packages() {
+  local packages=("$@")
+  local manager=() elevate=() options=()
+  if [[ -x /usr/local/bin/cloud-agent-packages ]]; then
+    manager=(/usr/local/bin/cloud-agent-packages)
+  elif command -v apt-get >/dev/null 2>&1; then
+    manager=(apt-get)
+    options=(-y --no-install-recommends)
+  else
+    echo "Missing mandatory capabilities; no supported package manager: ${packages[*]}" >&2
+    return 1
+  fi
+  if [[ "$EUID" -ne 0 ]]; then
+    if [[ "${DRAGON_SETUP_ALLOW_SUDO:-0}" != 1 ]] || ! command -v sudo >/dev/null 2>&1; then
+      echo "Missing mandatory capabilities; no authorized installation privileges: ${packages[*]}. Ask the environment administrator to provision these packages, or explicitly enable permitted sudo with DRAGON_SETUP_ALLOW_SUDO=1." >&2
+      return 1
+    fi
+    elevate=(sudo -n)
+  fi
+  "${elevate[@]}" "${manager[@]}" update
+  "${elevate[@]}" "${manager[@]}" install "${options[@]}" "${packages[@]}"
+}
 
+# Keep the task's language environment local; never mutate the system Python.
+if ! "$python_bin" -c 'import venv, ensurepip'; then
+  install_packages python3-venv
+fi
 mkdir -p tools/cloud-setup tools/downloads
-"$python_bin" -m venv tools/cloud-venv
-tools/cloud-venv/bin/python -m pip install -r requirements-cloud.txt
-tools/cloud-venv/bin/python -m pip check
+if [[ ! -x tools/cloud-venv/bin/python ]]; then
+  "$python_bin" -m venv tools/cloud-venv
+fi
+python=tools/cloud-venv/bin/python
+"$python" -c 'import sys; assert sys.version_info[:2] == (3, 12), "Existing cloud-venv requires Python 3.12"'
+# pip reuses satisfied pins; every invocation enforces unchanged exact versions.
+"$python" -m pip install -r requirements-cloud.txt
+"$python" -m pip check
+
+missing_output=$("$python" scripts/cloud_system_capabilities.py)
+if [[ -n "$missing_output" ]]; then
+  mapfile -t missing_packages <<< "$missing_output"
+  install_packages "${missing_packages[@]}"
+  missing_output=$("$python" scripts/cloud_system_capabilities.py)
+  if [[ -n "$missing_output" ]]; then
+    echo "Mandatory capabilities still missing after installation: $missing_output" >&2
+    exit 1
+  fi
+fi
 
 # Official release digest from GitHub's w3c/epubcheck v5.3.0 asset metadata.
 # Keep the entire distribution: epubcheck.jar requires its adjacent lib/ JARs.
@@ -50,10 +76,14 @@ tools/cloud-venv/bin/python -c \
   'from pathlib import Path; from dragon.epubcheck import epubcheck_version; print(epubcheck_version(Path.cwd()))'
 
 tools/cloud-venv/bin/python -m pip freeze > tools/cloud-setup/python-freeze.txt
-dpkg-query -W > tools/cloud-setup/os-packages.txt
+if command -v dpkg-query >/dev/null 2>&1; then
+  dpkg-query -W > tools/cloud-setup/os-packages.txt
+fi
 java -version 2> tools/cloud-setup/java-version.txt
 fc-list > tools/cloud-setup/fonts.txt
 git rev-parse HEAD > tools/cloud-setup/source-head.txt
+tools/cloud-venv/bin/python scripts/verify_codex_cloud_setup.py > tools/cloud-setup/verifier.json
+cat tools/cloud-setup/verifier.json
 echo 'Setup finished. Use tools/cloud-venv/bin/python; activation does not persist between cloud commands.'
-echo 'Next: tools/cloud-venv/bin/python scripts/verify_codex_cloud_setup.py'
+echo 'Dependency verifier passed; report: tools/cloud-setup/verifier.json'
 echo 'Production remains BLOCKED. No provider, service, edition, or schedule was started.'
