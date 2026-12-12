@@ -59,3 +59,7 @@ See [the repair evidence](COVER-TYPOGRAPHY-REPAIR.md) for pixel regressions,
 actual visual readback, EPUBCheck results, reproduction commands and remaining
 native PDF pagination/inspection limitations. Synthetic visual inspection is
 not human cover acceptance or production qualification.
+
+The subsequent [visual rendering stabilization](VISUAL-RENDERING-STABILIZATION.md)
+repairs the header-only PDF page and makes contact sheets rasterize actual
+painted pages. Canonical cover typography and lineage remain unchanged.

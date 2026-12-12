@@ -8,21 +8,25 @@ OUTPUT must be a new directory. This is never a publication acceptance gate.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import hashlib
 import json
 from pathlib import Path
 import subprocess
 import sys
+import unicodedata
+from xml.etree import ElementTree
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from PIL import Image, ImageFont
+from pypdf import PdfReader
 from dragon.design import build_cover_brief, build_layout_plan, validate_cover_brief
 from dragon.epubcheck import run_epubcheck
 from dragon.publication import (
-    _font, build_cover_png, build_epub, build_hero_art_png, build_html,
+    _font, build_cover_png, build_epub, build_hero_art_png, build_html, build_pdf_contact_sheet,
     render_pdf, validate_epub, validate_pdf,
     validate_publication_source,
 )
@@ -38,16 +42,48 @@ def raster_readback(pdf: Path, output: Path) -> None:
     subprocess.run(["pdftoppm", "-scale-to", "1169", "-png", str(pdf), str(output / "pdf-page")],
                    check=True, capture_output=True, timeout=60)
     pages = sorted(output.glob("pdf-page-*.png"))
-    sheet = Image.new("RGB", (250 * len(pages), 380), "#dddddd")
-    from PIL import ImageDraw
+    build_pdf_contact_sheet(pdf, output / "pdf-contact-sheet.png", columns=min(4, len(pages)))
 
-    draw = ImageDraw.Draw(sheet)
-    for index, path in enumerate(pages):
-        with Image.open(path) as page:
-            page.thumbnail((240, 340), Image.Resampling.LANCZOS)
-            sheet.paste(page, (index * 250 + 5, 5))
-        draw.text((index * 250 + 10, 350), str(index + 1), fill="black")
-    sheet.save(output / "pdf-contact-sheet.png")
+
+def inspect_preview_content(pdf: Path, epub: Path, articles: list[dict], date: str) -> dict:
+    """Preview evidence only: no publication policy or production gate changes."""
+    def characters(value: str) -> Counter:
+        return Counter(char for char in unicodedata.normalize("NFKC", value)
+                       if not char.isspace() and unicodedata.category(char) != "Cf")
+
+    texts = [page.extract_text() or "" for page in PdfReader(pdf).pages]
+    header = characters("DRAGONنسخة اختبار اصطناعية" + date)
+    empty_pages = [index for index, text in enumerate(texts[1:], 2) if not characters(text)]
+    header_only = [index for index, text in enumerate(texts[1:], 2)
+                   if characters(text) and not (characters(text) - header)]
+    expected = "".join(
+        "".join(article[key] for key in ("section", "headline", "standfirst", "byline")) +
+        "".join(article["body"]) + "المصادر" + "".join(article["source_urls"])
+        for article in articles
+    )
+    # Extractors can reorder mixed bidi runs. Inventory with multiplicity checks
+    # completeness; actual page rasters remain necessary for visual/order QA.
+    missing = characters(expected) - characters("".join(texts[1:]))
+    ns = {"h": "http://www.w3.org/1999/xhtml"}
+    with ZipFile(epub) as archive:
+        root = ElementTree.fromstring(archive.read("OEBPS/edition.xhtml"))
+    nodes = {node.get("id"): node for node in root.findall(".//h:article", ns)}
+    paragraph_mismatches = []
+    for article in articles:
+        node = nodes.get(article["id"])
+        if (node is None or node.findtext("h:h2", namespaces=ns) != article["headline"] or
+            [element.text for element in node.findall("h:p", ns)] !=
+                [article["section"], article["standfirst"], article["byline"], *article["body"]]):
+            paragraph_mismatches.append(article["id"])
+    return {
+        "status": "FAIL" if empty_pages or header_only or missing or paragraph_mismatches else "PASS",
+        "pdf_pages": len(texts), "blank_content_pages": empty_pages,
+        "header_only_content_pages": header_only,
+        "pdf_missing_reader_characters": dict(missing),
+        "epub_exact_paragraph_mismatches": paragraph_mismatches,
+        "epub_article_ids": list(nodes),
+        "pdf_completeness_method": "Unicode character inventory with multiplicity; bidi order checked visually",
+    }
 
 
 def main() -> int:
@@ -103,6 +139,7 @@ def main() -> int:
     epub = build_epub(output / "synthetic-preview.epub", date, [lead], cover, mode="synthetic")
     epub_report = validate_epub(epub, canonical_cover=cover, expected_article_ids=(lead["id"],))
     epubcheck = run_epubcheck(ROOT, epub, output / "epubcheck-raw.json")
+    content_report = inspect_preview_content(pdf, epub, [lead], date)
     raster_readback(pdf, output)
     with ZipFile(epub) as archive:
         epub_cover = archive.read("OEBPS/cover.png")
@@ -125,13 +162,14 @@ def main() -> int:
         "html_source_issues": source_issues,
         "epub_cover_sha256": hashlib.sha256(epub_cover).hexdigest(),
         "pdf": pdf_report, "epub": epub_report, "epubcheck": epubcheck,
+        "content_readback": content_report,
         "artifacts": {str(path.relative_to(output)): sha256_file(path)
                       for path in [cover, hero, thumb, html, pdf, epub]},
     }
     write_json(output / "validation.json", report)
     assert not source_issues, source_issues
     assert report["epub_cover_sha256"] == report["html_cover_sha256"] == cover_hash
-    for result in (pdf_report, epub_report, epubcheck):
+    for result in (pdf_report, epub_report, epubcheck, content_report):
         assert result["status"] == "PASS", result
     print(json.dumps({"status": "PASS", "output": str(output), "cover_sha256": cover_hash,
                       "pdf_cover_visual_rms": pdf_report["cover_visual_rms"], "epubcheck": epubcheck}, indent=2))

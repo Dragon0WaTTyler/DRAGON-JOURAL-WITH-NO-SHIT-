@@ -88,6 +88,10 @@ The inspected evidence is in ignored `tools/cover-typography-final/`:
 
 ## Limits and preserved authority
 
+Subsequent [visual rendering stabilization](VISUAL-RENDERING-STABILIZATION.md)
+repairs the pagination and contact-sheet issues below. This section preserves
+the limitations observed at the typography milestone.
+
 The native PDF still has an existing header-only page 2 before the article on
 page 3 (`article { break-before: page; }`). Actual Poppler raster inspection
 also reveals that the existing generic PDF contact-sheet and fill heuristics

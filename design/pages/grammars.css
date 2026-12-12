@@ -1,4 +1,5 @@
-article { break-before: page; }
+/* The first article follows the edition masthead; later articles start a page. */
+.content > article + article { break-before: page; }
 /* grammar:LEAD */
 article[data-page-grammar="LEAD"] { column-count: 2; column-gap: var(--column-gutter); }
 /* grammar:NORMAL_NEWS */

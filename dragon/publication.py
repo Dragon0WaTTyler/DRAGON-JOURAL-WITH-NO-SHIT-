@@ -690,6 +690,8 @@ def render_pdf(html_path: Path, destination: Path, *, line_height: int = 29) -> 
 
 def build_pdf_contact_sheet(path: Path, destination: Path, *, columns: int = 4) -> Path:
     """Persist a compact all-pages preview used by automated and human visual QA."""
+    import subprocess
+    from tempfile import TemporaryDirectory
     from PIL import Image, ImageDraw, ImageOps
 
     reader = PdfReader(str(path))
@@ -703,19 +705,30 @@ def build_pdf_contact_sheet(path: Path, destination: Path, *, columns: int = 4) 
         "#d9d9d9",
     )
     draw = ImageDraw.Draw(sheet)
-    for index, page in enumerate(reader.pages):
-        if not page.images:
-            continue
-        raster = page.images[0].image.convert("RGB")
-        thumb = ImageOps.contain(raster, thumb_size)
-        column = index % columns
-        row = index // columns
-        x = gutter + column * (thumb_size[0] + gutter)
-        y = gutter + row * (thumb_size[1] + label_height + gutter)
-        sheet.paste(thumb, (x, y))
-        draw.text((x, y + thumb_size[1] + 3), f"{index + 1}", fill="#111111", font=_font(14))
-        raster.close()
-        thumb.close()
+    # A PDF resource can exist on a page without being painted there. In native
+    # PDFs a shared cover XObject previously masqueraded as every article page.
+    # Rasterize page content, including vector text and genuinely empty pages.
+    with TemporaryDirectory(prefix="dragon-pdf-contact-") as temporary:
+        prefix = Path(temporary) / "page"
+        subprocess.run(
+            ["pdftoppm", "-scale-to", str(thumb_size[1]), "-png", str(path.resolve()), str(prefix)],
+            check=True, capture_output=True, timeout=60,
+        )
+        pages = sorted(Path(temporary).glob("page-*.png"))
+        if len(pages) != len(reader.pages):
+            raise ValueError("PDF contact-sheet raster page count changed")
+        for index, page_path in enumerate(pages):
+            with Image.open(page_path) as source:
+                raster = source.convert("RGB")
+            thumb = ImageOps.contain(raster, thumb_size)
+            column = index % columns
+            row = index // columns
+            x = gutter + column * (thumb_size[0] + gutter)
+            y = gutter + row * (thumb_size[1] + label_height + gutter)
+            sheet.paste(thumb, (x, y))
+            draw.text((x, y + thumb_size[1] + 3), f"{index + 1}", fill="#111111", font=_font(14))
+            raster.close()
+            thumb.close()
     destination.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(destination, "PNG", optimize=True)
     sheet.close()
