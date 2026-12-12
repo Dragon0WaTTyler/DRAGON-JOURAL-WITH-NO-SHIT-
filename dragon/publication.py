@@ -77,26 +77,34 @@ def build_cover_png(
             _draw_rtl(draw, (right, 58), teaser_text, _font(13), fill=ink, spacing=18, width=int(slot - 18))
     draw.line((55, 116, 772, 116), fill=red, width=4)
     masthead = str((cover_brief or {}).get("masthead") or "DRAGON")
-    draw.text((740, 155), masthead, font=_font(76), fill=ink, anchor="ra")
-    draw.line((474, 177, 740, 177), fill=red, width=7)
+    masthead_font = _font(76)
+    _draw_rtl_line(draw, (740, 155), masthead, masthead_font, fill=ink)
+    masthead_value, masthead_options = _rtl_layout(masthead, masthead_font)
+    masthead_bottom = draw.textbbox(
+        (740, 155), masthead_value, font=masthead_font, anchor="ra", **masthead_options,
+    )[3]
+    draw.line((474, masthead_bottom + 7, 740, masthead_bottom + 7), fill=red, width=7)
     issue_label = str((cover_brief or {}).get("issue_label") or ("نسخة اختبار اصطناعية" if mode == "synthetic" else "النسخة اليومية"))
     _draw_rtl(draw, (740, 244), issue_label, _font(16), fill=ink, spacing=22, width=360)
     headline_lines = typography.get("headline_lines") if isinstance(typography, dict) else None
-    headline_width = 420 if cover_brief else 645
+    headline_right = 748 if visual.get("headline_position") != "left" else 380
+    headline_width = min(420 if cover_brief else 645, headline_right - 72)
     if not isinstance(headline_lines, list) or not headline_lines:
         _headline_font, headline_lines = _fit_rtl_lines(
             draw, headline, width=headline_width, maximum_lines=3, maximum_font_size=45, minimum_font_size=16,
         )
     headline_font = _font(45)
-    while any(draw.textlength(_visual_arabic(line), font=headline_font) > headline_width for line in headline_lines) and headline_font.size > 16:
+    while any(_rtl_textlength(draw, line, headline_font) > headline_width for line in headline_lines) and headline_font.size > 16:
         headline_font = _font(headline_font.size - 1)
-    headline_right = 748 if visual.get("headline_position") != "left" else 380
+    if any(_rtl_textlength(draw, line, headline_font) > headline_width for line in headline_lines):
+        raise ValueError("Arabic cover headline cannot fit without clipping")
     headline_y = 285 if visual.get("headline_position") != "lower_center" else 755
     red_phrase = typography.get("headline_red_phrase") if isinstance(typography, dict) else None
     for line_index, line in enumerate(headline_lines):
         color = red if red_phrase and red_phrase in line else ink
-        draw.text((headline_right, headline_y + line_index * int(headline_font.size * 1.18)), _visual_arabic(line), font=headline_font, fill=color, anchor="ra")
-    hero_box = (72, 350, 755, 730) if visual.get("headline_position") != "lower_center" else (72, 280, 755, 700)
+        _draw_rtl_line(draw, (headline_right, headline_y + line_index * int(headline_font.size * 1.18)), line, headline_font, fill=color)
+    headline_bottom = headline_y + len(headline_lines) * int(headline_font.size * 1.18)
+    hero_box = (72, max(350, headline_bottom + 12), 755, 730) if visual.get("headline_position") != "lower_center" else (72, 280, 755, 700)
     if hero_art_path is not None:
         with Image.open(hero_art_path) as hero:
             hero_image = hero.convert("RGB").resize((hero_box[2] - hero_box[0], hero_box[3] - hero_box[1]))
@@ -113,9 +121,13 @@ def build_cover_png(
     # Narrow right-edge metadata rail and a standards-based black-on-white QR.
     draw.line((777, 290, 777, 1030), fill=red, width=2)
     rail = " | ".join(str(value) for value in (metadata.get("issue"), metadata.get("date"), metadata.get("price"), metadata.get("website")) if value)
-    # Pillow does not rotate shaped Arabic text safely; this rail remains narrow
-    # and horizontal while the red rule establishes the periodical edge grammar.
-    draw.text((770, 972), rail[:42], font=_font(8), fill=ink, anchor="ra")
+    # Keep the existing horizontal rail, with the same layout as other Arabic
+    # copy. Fit complete logical text rather than cutting mixed-script tokens.
+    rail_font, rail_lines = _fit_rtl_lines(
+        draw, rail, width=700, maximum_lines=1,
+        maximum_font_size=8, minimum_font_size=6,
+    )
+    _draw_rtl_lines(draw, (770, 972), rail_lines, rail_font, fill=ink, spacing=12)
     _draw_qr(cover, str(metadata.get("qr_target") or f"https://dragon.local/edition/{edition_date}"), (690, 1000), 68)
     bottom_teasers = supporting.get("bottom_teasers") if isinstance(supporting, dict) else []
     bottom_teasers = list(bottom_teasers or [])[:2]
@@ -317,10 +329,7 @@ def _rtl_lines(draw, text: str, font, width: int) -> list[str]:
     current = ""
     for word in words:
         candidate = f"{current} {word}".strip()
-        try:
-            measured = draw.textlength(_visual_arabic(candidate), font=font)
-        except ValueError:
-            measured = 0
+        measured = _rtl_textlength(draw, candidate, font)
         if measured <= width or not current:
             current = candidate
         else:
@@ -343,22 +352,68 @@ def _fit_rtl_lines(
     for font_size in range(maximum_font_size, minimum_font_size - 1, -1):
         font = _font(font_size)
         lines = _rtl_lines(draw, text, font, width)
-        if len(lines) <= maximum_lines:
+        if len(lines) <= maximum_lines and all(
+            _rtl_textlength(draw, line, font) <= width for line in lines
+        ):
             return font, lines
     raise ValueError("Arabic cover text cannot fit without clipping")
 
 
 def _visual_arabic(text: str) -> str:
     import arabic_reshaper
-    from bidi.algorithm import get_display
+    from bidi import get_display
 
-    reshaped = arabic_reshaper.reshape(text)
+    # BASIC has no complex layout. Keep marks when converting logical text to
+    # visual glyph order; RAQM callers must never receive this representation.
+    reshaped = arabic_reshaper.ArabicReshaper(configuration={
+        "delete_harakat": False, "shift_harakat_position": True,
+    }).reshape(text)
     if re.search(r"[\u0621-\u063a\u0641-\u064a]", text) and reshaped == text:
         raise ValueError("ARABIC_SHAPING_FAILED")
-    visual = get_display(reshaped)
+    # The Unicode bidi implementation supports isolates, unlike the legacy
+    # bidi.algorithm implementation. Formatting controls are not painted by BASIC.
+    visual = get_display(reshaped, base_dir="R")
+    visual = re.sub(r"[\u2066-\u2069]", "", visual)
     if text and not visual:
         raise ValueError("ARABIC_BIDI_FAILED")
     return visual
+
+
+def _isolate_ltr_runs(text: str) -> str:
+    """Keep Latin tokens, ISO dates, versions, URLs and Western numbers intact.
+
+    These controls exist only at the drawing boundary; editorial Unicode stays
+    unchanged. Isolates keep adjacent Arabic punctuation in its own RTL context.
+    """
+    return re.sub(
+        r"[A-Za-z0-9]+(?:[._:/?=&%#@+~,-]+[A-Za-z0-9]+)*%?",
+        lambda match: "\u2066" + match.group() + "\u2069", text,
+    )
+
+
+def _rtl_layout(text: str, font) -> tuple[str, dict]:
+    """Shape/reorder exactly once, using the font's actual Pillow engine.
+
+    RAQM consumes logical Unicode and handles HarfBuzz shaping, bidi, marks
+    and mixed scripts. BASIC consumes pre-shaped visual order. Measurement and
+    painting must use the same representation and paragraph direction.
+    """
+    from PIL import ImageFont
+
+    logical = _isolate_ltr_runs(text)
+    if getattr(font, "layout_engine", None) == ImageFont.Layout.RAQM:
+        return logical, {"direction": "rtl", "language": "ar"}
+    return _visual_arabic(logical), {}
+
+
+def _rtl_textlength(draw, text: str, font) -> float:
+    value, options = _rtl_layout(text, font)
+    return draw.textlength(value, font=font, **options)
+
+
+def _draw_rtl_line(draw, xy: tuple[int, int], text: str, font, *, fill: str) -> None:
+    value, options = _rtl_layout(text, font)
+    draw.text(xy, value, font=font, fill=fill, anchor="ra", **options)
 
 
 def _draw_rtl(draw, xy: tuple[int, int], text: str, font, *, fill: str, spacing: int, width: int) -> int:
@@ -369,7 +424,7 @@ def _draw_rtl(draw, xy: tuple[int, int], text: str, font, *, fill: str, spacing:
 def _draw_rtl_lines(draw, xy: tuple[int, int], lines: list[str], font, *, fill: str, spacing: int) -> int:
     x, y = xy
     for line in lines:
-        draw.text((x, y), _visual_arabic(line), font=font, fill=fill, anchor="ra")
+        _draw_rtl_line(draw, (x, y), line, font, fill=fill)
         y += spacing
     return y
 
@@ -545,8 +600,10 @@ def _render_pdf_pillow(html_path: Path, destination: Path, *, line_height: int =
                 for line, url, _group in column_flow:
                     if line:
                         font = _font(11) if url else body_font
-                        visual = line if url else _visual_arabic(line)
-                        draw.text((x, line_y), visual, font=font, fill="#555555" if url else "#111111", anchor="ra")
+                        if url:
+                            draw.text((x, line_y), line, font=font, fill="#555555", anchor="ra")
+                        else:
+                            _draw_rtl_line(draw, (x, line_y), line, font, fill="#111111")
                         if url:
                             links.append((url, x - column_width, x, line_y))
                     line_y += line_height

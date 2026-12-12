@@ -47,12 +47,15 @@ in DRAGON or Codex Cloud. Machine tests cannot certify human art direction.
 `test_v5_epub.py`, and `test_cloud_cover_lineage.py` verify this integration.
 Linux uses a different PDF backend and must pass the same checks in the cloud.
 
-## Known Cloud visual defect
+## Cloud typography repair, 2026-12-12
 
-The native Linux cross-format fixture passes structural checks and real
-EPUBCheck 5.3.0, while visual inspection shows reversed/malformed Arabic on
-the canonical cover. The article text renders legibly. Canonical cover lineage
-propagates the same defective cover to every format. Automated lineage PASS
-therefore cannot establish typography acceptance. Repairing and visually
-validating this shaping behavior is the next implementation milestone, outside
-source reconciliation. No rendering code or production gate changed here.
+The double-bidi defect is repaired at the existing Pillow text boundary. RAQM
+receives logical Unicode with explicit RTL/Arabic layout and LTR isolates for
+mixed tokens; BASIC receives reshaped visual order. Measurement uses the same
+layout as painting. The complete skill, identity, PDF backend selection and
+publication gates remain unchanged.
+
+See [the repair evidence](COVER-TYPOGRAPHY-REPAIR.md) for pixel regressions,
+actual visual readback, EPUBCheck results, reproduction commands and remaining
+native PDF pagination/inspection limitations. Synthetic visual inspection is
+not human cover acceptance or production qualification.

@@ -323,7 +323,14 @@ def test_cover_fits_long_arabic_copy_around_hero_and_teaser_rail(tmp_path: Path)
 
 
 def test_cover_fails_closed_when_arabic_shaping_stops_working(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr("arabic_reshaper.reshape", lambda value: value)
+    from PIL import ImageFont
+    from dragon import publication
+
+    original_font = publication._font
+    monkeypatch.setattr(publication, "_font", lambda size: ImageFont.truetype(
+        original_font(size).path, size, layout_engine=ImageFont.Layout.BASIC,
+    ))
+    monkeypatch.setattr("arabic_reshaper.ArabicReshaper.reshape", lambda self, value: value)
     try:
         build_cover_png(
             tmp_path / "broken-cover.png", "2099-01-02", "عنوان عربي", "مقدمة عربية"
