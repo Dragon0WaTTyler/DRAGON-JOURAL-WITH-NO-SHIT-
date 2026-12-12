@@ -22,3 +22,19 @@ in [the reconciliation report](REPOSITORY-RECONCILIATION-2026-10-05.md).
 Only genuine runtime-bound evidence can advance production acceptance. Follow
 [LOCAL-CUTOVER.md](LOCAL-CUTOVER.md); neither offline tests nor GitHub merging
 permits fabricated reviews, activation flags or retirement of the V4 fallback.
+
+## Cloud development reconciliation, 2026-12-12
+
+This remains the canonical roadmap. The existing phase register is preserved.
+Windows remains the production owner and status remains **PRODUCTION_BLOCKED**.
+The [reconciled source guide](CODEX-CLOUD-MIGRATION.md) brings repository skill
+discovery, setup and a bounded cross-format fixture onto the newer history.
+This qualifies only the recorded development checks.
+
+The next implementation milestone is the Arabic cover shaping defect. Inspect
+Pillow text layout with the existing reshaping/bidi path, then demonstrate
+correct joined Arabic and RTL word order on the canonical cover in HTML, PDF
+and EPUB. Preserve the canonical lineage assertions and record visual review.
+The current automated PASS does not resolve the observed malformed/reversed
+cover text. No repair, provider qualification or production activation occurs
+in reconciliation. See [the record](CLOUD-SOURCE-RECONCILIATION-2026-12-12.md).
