@@ -61,6 +61,8 @@ an incident unless the policy explicitly blocks or degrades an optional stage.
 | `FACTCHECK_FAILED` | CONTENT | An active article lacks accepted source linkage | Repair/remove the affected editorial unit |
 | `ARABIC_LANGUAGE_QA_FAILED` | VALIDATION | Arabic language, leakage, or mojibake gate failed | Repair language only without changing facts |
 | `COVER_BRIEF_INVALID` | VALIDATION | Final lead, cover mode/variant, art classification, or RTL typography direction is invalid | Block before generating cover bytes |
+| `COVER_ARTWORK_INVALID` | VALIDATION | Prepared local PNG or receipt is missing, invalid, or does not match the brief/skill/hash/provenance contract | Block once; supply a valid separately authorized result and retry cover only; no automatic generation or fallback |
+| `COVER_ARTWORK_CONFIGURATION_INVALID` | ENVIRONMENT | Artwork provider configuration is neither `none` nor `prepared-local` | Block once; correct configuration for a new development run; never auto-enable a service |
 | `LAYOUT_PLAN_INVALID` | VALIDATION | Active-article inventory or functional page grammar is inconsistent | Block before HTML/PDF/EPUB source generation |
 | `DESIGN_SYSTEM_INVALID` | VALIDATION | A required token, RTL rule, component, page grammar, or stylesheet bundle is missing/invalid | Block publication-source generation and repair only the design bundle |
 | `PUBLICATION_SOURCE_INVALID` | VALIDATION | Semantic HTML, RTL, cover, article, or source identity failed | Rebuild publication source only |

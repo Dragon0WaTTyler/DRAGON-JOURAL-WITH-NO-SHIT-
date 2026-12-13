@@ -14,6 +14,9 @@ workflow. See `docs/COVER-SKILL-INTEGRATION.md` for the field and lineage map.
 Preserve source/evidence identities and the approved editorial input.
 
 A skill is not an image-generation backend. DRAGON currently uses its explicit
-deterministic hero-art fallback with provider mode `NONE`. Prompts and visual
-modes do not prove generator availability. Human cover review remains required;
+deterministic hero-art fallback with provider mode `NONE` by default. The optional
+`prepared-local` artwork adapter consumes a separately authorized, receipt-bound
+local PNG through the same cover stage; it never executes a provider. The
+`artwork-request.json` handoff includes the complete skill and is PREPARE_ONLY.
+Prompts and visual modes do not prove generator availability. Human cover review remains required;
 never manufacture review, capabilities, provider evidence, or publication PASS.

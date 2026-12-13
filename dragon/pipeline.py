@@ -11,13 +11,14 @@ from jsonschema import Draft202012Validator
 from dragon.builtin_stages import preflight_stage
 from dragon.archive import ArchiveError, DisabledGitArchiveProvider
 from dragon.assets import asset_record, build_asset_manifest, validate_asset_manifest
+from dragon.artwork import artwork_provider_from_config
 from dragon.change_monitoring import (
     ChangeMonitoringError,
     find_previous_monitor_report,
     load_change_watchlist,
     monitor_watchlist,
 )
-from dragon.config import load_local_config
+from dragon.config import load_local_config, load_mapping
 from dragon.deep_research import (
     DeepResearchError,
     build_deep_research_state,
@@ -34,6 +35,7 @@ from dragon.deep_research_executor import (
 )
 from dragon.continuity import build_snapshot, prior_context
 from dragon.design import (
+    build_artwork_request,
     build_cover_brief,
     build_hero_art_prompt,
     build_layout_plan,
@@ -76,7 +78,6 @@ from dragon.publication import (
     build_epub,
     build_html,
     build_cover_png,
-    build_hero_art_png,
     build_pdf_contact_sheet,
     render_pdf,
     validate_epub,
@@ -1053,12 +1054,16 @@ def build_stage_definitions(
         lead = next((item for item in decisions if item.get("id") == lead_id), None)
         if lead is None:
             raise StageFailure("COVER_FAILED", "no active final-edition story is available")
-        hero_path = build_hero_art_png(
-            context.edition_dir / "assets" / "hero-art.png",
-            direction["source_story_key"],
-            direction["mode"],
-            direction["composition_variant"],
-        )
+        config_path = context.root / "config" / "local-automation.yaml"
+        artwork_config = load_mapping(config_path) if config_path.is_file() else {}
+        try:
+            artwork = artwork_provider_from_config(artwork_config).prepare(
+                direction, context.edition_dir / "assets" / "hero-art.png", direction_path.parent,
+            )
+        except ProviderError as exc:
+            raise StageFailure(exc.code, exc.detail) from exc
+        hero_path = artwork.path
+        generated = artwork.receipt is not None
         path = build_cover_png(
             context.edition_dir / "assets" / "cover.png",
             context.edition_date,
@@ -1083,18 +1088,21 @@ def build_stage_definitions(
         brief = context.edition_dir / "cover-brief.json"
         direction["hero_art"] = {
             **direction["hero_art"],
-            "generation_status": "FALLBACK_USED",
-            "provider_mode": "NONE",
+            "classification": "AI_EDITORIAL_ART" if generated else "DETERMINISTIC_GRAPHIC",
+            "generation_status": "PREPARED_ASSET_USED" if generated else "FALLBACK_USED",
+            "provider_mode": artwork.provider_mode,
             "prompt": build_hero_art_prompt(direction),
         }
+        if generated:
+            direction["hero_art"]["receipt"] = artwork.receipt
         direction["qa"] = {
             **direction["qa"],
             "machine": {"status": "PASS", "checks": ["brief_fields", "single_archetype", "single_hero_mode", "rtl", "headline_semantics", "metadata_rail", "qr_quiet_zone", "factual_satire_provenance"]},
         }
         direction.update({
             "provider_mode": provider.mode,
-            "cover_status": "COVER_FALLBACK",
-            "asset_type": "DETERMINISTIC_PNG_FALLBACK",
+            "cover_status": "COVER_GENERATED" if generated else "COVER_FALLBACK",
+            "asset_type": "AI_ART_PNG_COMPOSITE" if generated else "DETERMINISTIC_PNG_FALLBACK",
             "canonical": "assets/cover.png", "hero_asset": "assets/hero-art.png",
             "accepted": True, "warning": "غلاف اختبار اصطناعي" if synthetic else None,
             "cover_provenance": {
@@ -1105,7 +1113,7 @@ def build_stage_definitions(
                 "hero_mode": direction["visual"]["hero_mode"],
                 "lead_story_id": direction["source_article_id"],
                 "evidence_references": direction["lead_story"]["evidence_ids"],
-                "hero_art_provider_mode": "NONE",
+                "hero_art_provider_mode": artwork.provider_mode,
                 "artwork_sha256": sha256_file(hero_path),
                 "final_cover_sha256": sha256_file(path),
                 "qa_result": "PASS",
@@ -1124,23 +1132,25 @@ def build_stage_definitions(
                     path,
                     context.edition_dir,
                     asset_id="canonical-cover",
-                    classification="EDITORIAL_ILLUSTRATION",
+                    classification="AI_EDITORIAL_ART" if generated else "EDITORIAL_ILLUSTRATION",
                     role="CANONICAL_COVER",
                     source_ids=list(lead.get("source_ids", [])),
                     documentary_evidence=False,
                     generated_by="dragon-local-cover-compositor",
                     license_use_notes="DRAGON-generated edition composite; not documentary evidence.",
+                    ai_generated=generated,
                 ),
                 asset_record(
                     hero_path,
                     context.edition_dir,
                     asset_id="hero-art",
-                    classification="DECORATIVE",
+                    classification="AI_EDITORIAL_ART" if generated else "DECORATIVE",
                     role="HERO_ART",
                     source_ids=list(lead.get("source_ids", [])),
                     documentary_evidence=False,
-                    generated_by="dragon-deterministic-graphic",
-                    license_use_notes="DRAGON-generated text-free fallback art; not documentary evidence.",
+                    generated_by=artwork.generated_by,
+                    license_use_notes=artwork.license_use_notes,
+                    ai_generated=generated,
                 ),
             ],
         )
@@ -1153,7 +1163,8 @@ def build_stage_definitions(
         atomic_write_json(asset_manifest_path, asset_manifest)
         return StageResult(
             (hero_path, path, brief, asset_manifest_path),
-            inputs=(direction_path, context.edition_dir / "articles.json"),
+            inputs=(direction_path, context.edition_dir / "articles.json",
+                    *((config_path,) if config_path.is_file() else ()), *artwork.inputs),
         )
 
     def cover_direction(context: StageContext) -> StageResult:
@@ -1182,12 +1193,14 @@ def build_stage_definitions(
             raise StageFailure("COVER_BRIEF_INVALID", "; ".join(issues))
         path = context.run_dir / "cover" / "direction.json"
         atomic_write_json(path, brief)
+        request_path = path.parent / "artwork-request.json"
+        atomic_write_json(request_path, build_artwork_request(brief, cover_skill_root))
         skill_inputs = (
             (cover_skill_root / "config" / "cover-system.json", cover_skill_root / "design" / "skills" / "alousbou.cover.v2.md")
             if cover_skill_root == context.root else ()
         )
         return StageResult(
-            (path,), inputs=(context.edition_dir / "edition-plan.json", context.edition_dir / "articles.json", claim_graph_path, *skill_inputs)
+            (path, request_path), inputs=(context.edition_dir / "edition-plan.json", context.edition_dir / "articles.json", claim_graph_path, *skill_inputs)
         )
 
     def layout_direction(context: StageContext) -> StageResult:
