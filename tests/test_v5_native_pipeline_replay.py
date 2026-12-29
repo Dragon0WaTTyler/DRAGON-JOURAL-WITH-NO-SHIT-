@@ -87,7 +87,7 @@ def test_genuine_listing_native_pipeline(tmp_path,monkeypatch):
     assert report['automatic_linked_provenance_failure']=='PUBLICATION_DOCUMENT_IDENTITY_UNRESOLVED'
     assert all(o.get('validation_state')!='VALIDATED_EVIDENCE' for o in report['observations'])
     assert report['finality']['research_finality']=='BLOCKED'
-    out=Path(subprocess.check_output(['git','rev-parse','--git-common-dir'],text=True).strip()).resolve()/'dragon-native-pipeline-replay'
+    out = tmp_path / "replay"
     out.mkdir(exist_ok=True)
     (out/'listing.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8')
 
@@ -98,7 +98,7 @@ def test_genuine_publication_navigation_pipeline(tmp_path,monkeypatch):
     assert report['finality']['research_finality']=='BLOCKED'
     assert report['automatic_linked_provenance']['cover_document_date']['normalized']=='2026-12-08'
     assert all(o.get('validation_state')!='VALIDATED_EVIDENCE' for o in report['observations'])
-    out=Path(subprocess.check_output(['git','rev-parse','--git-common-dir'],text=True).strip()).resolve()/'dragon-native-pipeline-replay'
+    out = tmp_path / "replay"
     out.mkdir(exist_ok=True)
     (out/'publication.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8')
 
@@ -112,6 +112,6 @@ def test_operator_question_uses_automatic_parent_handoff(tmp_path,monkeypatch):
     assert len(report['source_packet_patch']['sources'])==1
     assert document['source_role_resolution']['issuer_verification']['publication_provenance']['cover_document_date']['normalized']=='2026-12-08'
     assert report['finality']['research_finality']=='BLOCKED'
-    out=Path(subprocess.check_output(['git','rev-parse','--git-common-dir'],text=True).strip()).resolve()/'dragon-native-pipeline-replay'
+    out = tmp_path / "replay"
     out.mkdir(exist_ok=True)
     (out/'operator-question.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8')

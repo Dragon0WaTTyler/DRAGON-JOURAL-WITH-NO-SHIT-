@@ -7,6 +7,7 @@ import socket
 import shutil
 import subprocess
 import tempfile
+import sys
 
 import pytest
 
@@ -39,7 +40,33 @@ def replay(monkeypatch, tmp_path):
     # contract. Reconstruct a new hash-bound derivative with the authoritative
     # provider-free workflow; retain the original inputs and fixed ID assertions.
     receipt = preserve_contract_comparison(parent, code_root=ROOT, destination=tmp_path / "comparison")
-    return prepare_retrieval(parent, Path(receipt["receipt"]), root=ROOT)
+    receipt_path = Path(receipt["receipt"])
+    manifest = json.loads((parent / "manifest.json").read_text(encoding="utf8"))
+    if all(sha256_file(ROOT / path) == digest for path, digest in manifest["configuration_hashes"].items()):
+        return prepare_retrieval(parent, receipt_path, root=ROOT)
+    # The present checkout must reject a different historical configuration.
+    with pytest.raises(ValueError, match="frozen configuration differs"):
+        prepare_retrieval(parent, receipt_path, root=ROOT)
+    # Run the same implementation against the sealed configuration in a
+    # disposable repository. Never edit the checkout or the parent bundle.
+    sandbox = tmp_path / "sealed"
+    subprocess.run(["git", "clone", "--quiet", "--shared", "--no-checkout", str(ROOT), str(sandbox)], check=True)
+    shutil.copytree(ROOT / "dragon", sandbox / "dragon", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copyfile(ROOT / "dragon_acceptance_bundle.py", sandbox / "dragon_acceptance_bundle.py")
+    shutil.copytree(parent / "configuration" / "config", sandbox / "config")
+    program = """
+from pathlib import Path
+import json, socket, sys
+from dragon.retrieval_acceptance import prepare_retrieval
+from dragon.providers import LocalCommandEditorialProvider
+def forbidden(*args, **kwargs):
+    raise AssertionError("offline sealed comparison attempted external execution")
+socket.socket.connect = socket.socket.connect_ex = socket.getaddrinfo = forbidden
+LocalCommandEditorialProvider._invoke = forbidden
+print(json.dumps(prepare_retrieval(Path(sys.argv[1]), Path(sys.argv[2]), root=Path.cwd())))
+"""
+    return json.loads(subprocess.check_output(
+        [sys.executable, "-B", "-c", program, str(parent), str(receipt_path)], cwd=sandbox))
 
 
 def test_fixed_initial_plan_preserves_exact_pair_and_original_date(replay):

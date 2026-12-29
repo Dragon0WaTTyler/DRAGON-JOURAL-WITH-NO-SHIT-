@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 from pathlib import Path
@@ -228,17 +229,34 @@ def test_incomplete_seed_executes_deep_research_before_final_insufficiency() -> 
         shutil.rmtree(date_dir, ignore_errors=True)
 
 
-def test_nine_section_seed_becomes_ready_only_through_fixture_retrieval_and_recovery(tmp_path: Path) -> None:
+@pytest.mark.parametrize("listing_plan", [False, True])
+def test_nine_section_seed_becomes_ready_only_through_fixture_retrieval_and_recovery(
+    tmp_path: Path, monkeypatch, listing_plan: bool,
+) -> None:
+    import dragon.deep_research_executor as executor
+    from dragon.stages import StageFailure
+
+    if listing_plan:
+        # Isolate three real listing strategies. The normal scheduler, shared
+        # round ceiling, child dispatch and qualification still run unchanged.
+        plan = executor.plan_research_actions
+
+        def listings(*args, **kwargs):
+            return [a for a in plan(*args, **kwargs) if a.get("recovery_candidate_id")
+                    and a["action_type"] == "FETCH_CONFIGURED_SOURCE"]
+
+        monkeypatch.setattr(executor, "plan_research_actions", listings)
     seed = _nine_section_seed()
     for section_id, primary, title in (
-        ("world", "world-primary", "Distinct world recovery event"),
-        ("africa_sahel", "africa-primary", "Distinct Sahel recovery event"),
-        ("filastin_middle_east", "middle-east-primary", "Distinct Middle East recovery event"),
+        ("world", "world-primary", "Global council approves ocean treaty"),
+        ("africa_sahel", "africa-primary", "Sahel authority launches regional rail project"),
+        ("filastin_middle_east", "middle-east-primary", "Middle East assembly adopts education plan"),
     ):
         seed["sources"].append(_source(primary, "official", f"{section_id}.official.example"))
         section = next(item for item in seed["sections"] if item["section_id"] == section_id)
         candidate = _candidate(f"{section_id}-recovery", primary, "missing-independent", 1)
         candidate["title"] = title
+        candidate["facts"] = [candidate["title"]]
         candidate["discovery_source_ids"] = [primary]
         candidate["verification_source_ids"] = [primary]
         candidate["independent_evidence_source_ids"] = []
@@ -249,16 +267,27 @@ def test_nine_section_seed_becomes_ready_only_through_fixture_retrieval_and_reco
             candidate_id = action.get("recovery_candidate_id")
             if not candidate_id:
                 return [{"result_type": "DEAD_END", "reason": "not-a-role-recovery"}]
+            route = action.get("source_route") or {}
+            if not action.get("target") or not route or route.get("role") != "INDEPENDENT":
+                return [{"result_type": "DEAD_END", "reason": "not-configured-newsroom"}]
+            claim = action["requested_claim"]["text"]
+            url = action["target"]
+            if action.get("discovery_only"):
+                body = "Latest news and reports from the regional newsroom. " * 6
+                return [{"url": url, "title": "Latest news", "text": body, "published_at": DATE,
+                         "fetch_status": "FETCHED", "content_hash": hashlib.sha256(body.encode()).hexdigest(),
+                         "links": [{"url": url.rstrip("/") + "/news/" + candidate_id + "-2099-12-29",
+                                    "text": claim + " " + DATE}]}]
+            body = "Our reporter independently observed that " + claim + ".\n" + (
+                "The regional office provided application forms and explained access conditions. " * 3)
             return [{
-                "url": f"https://independent.example/{candidate_id}",
-                "title": f"Independent recovery report {candidate_id}",
-                "source_class": "independent",
-                "claim": "Independent exact-page recovery evidence.",
-                "published_at": DATE,
-                "retrieved_at": f"{DATE}T08:00:00+00:00",
-                "content_hash": ("b" if candidate_id.startswith("world") else "c") * 64,
-                "verification_provenance": "FIXTURE_VERIFIED_EXACT_PAGE",
+                "url": url, "title": claim, "text": body, "fetch_status": "FETCHED",
+                "published_at": DATE, "retrieved_at": f"{DATE}T08:00:00+00:00",
+                "content_hash": hashlib.sha256(body.encode()).hexdigest(),
+                "article_metadata": {"publisher": {"name": route["name"]}, "jsonld_article_types": ["NewsArticle"]},
+                "article_attribution": {"author_byline": "Fixture Reporter", "article_origin_state": "ORIGINAL_UNKNOWN"},
             }]
+
     definitions = {item.name: item for item in build_stage_definitions(
         NoArticleProvider(),
         seed_research_packet=seed,
@@ -270,10 +299,25 @@ def test_nine_section_seed_becomes_ready_only_through_fixture_retrieval_and_reco
         "source_monitoring", "research", "source_intelligence", "research_planning",
         "deep_research", "deep_research_execution", "research_recovery",
     ):
-        definitions[name].runner(context)
+        if name == "research_recovery" and not listing_plan:
+            # With all slots reserved, listings alone must never close a gap.
+            with pytest.raises(StageFailure, match="targeted source recovery"):
+                definitions[name].runner(context)
+        else:
+            definitions[name].runner(context)
     recovery = json.loads((tmp_path / "research-recovery" / "plan.json").read_text(encoding="utf-8"))
     yield_report = json.loads((tmp_path / "deep-research" / "yield-report.json").read_text(encoding="utf-8"))
     recovered = json.loads((tmp_path / "research" / "recovered-research-packet.json").read_text(encoding="utf-8"))
+    report = json.loads((tmp_path / "deep-research/execution-report.json").read_text(encoding="utf8"))
+    observations = [o for job in report["jobs"] for o in job["observations"]]
+    listings_seen = [o for o in observations if o["page_type"] == "LISTING_PAGE"]
+    assert len(listings_seen) == 3 and all(o["verification_status"] != "VALIDATED_EVIDENCE" for o in listings_seen)
+    if not listing_plan:
+        assert recovery["status"] == "RECOVERY_REQUIRED"
+        assert recovery["article_generation_allowed"] is False
+        return
+    assert sum(o["source_class"] == "independent" and o["verification_status"] == "VALIDATED_EVIDENCE"
+               for o in observations) == 3
     assert recovery["status"] == "PASS"
     assert recovery["article_generation_allowed"] is True
     assert yield_report["recovery_needs_closed"] >= 3

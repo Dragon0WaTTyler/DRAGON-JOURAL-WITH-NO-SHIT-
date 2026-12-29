@@ -1,3 +1,4 @@
+from dragon.post_fetch_qualification import qualify_fetched_artifact
 from dragon.deep_research_executor import build_event_bundles, _observation as make_observation, classify_document_type, create_research_action, extract_event_skeleton, query_ladder, _breadth_event_queries, _pivot_source_class_branches
 from dragon.deep_research_executor import apply_executor_results_to_packet
 from dragon.research_recovery import _breadth_acquisition_plan, _current_process_discovery_context, build_recovery_plan
@@ -15,14 +16,21 @@ def _action(mode="DISCOVER_NEW_EVENT_FOR_SEMANTIC_NEED", target="ACCOUNTABILITY"
 
 
 def _observation(action, *, title, fingerprint="EVENT-1", action_text="orders monitoring", obj="election complaints", source_id="S1"):
+    claim = f"Public authority {action_text} {obj}."
+    role = {"document_type": "DIRECTIVE", "publisher_event_relation": "ISSUER", "evidence_role": "PRIMARY"}
+    qualification = qualify_fetched_artifact(
+        {"publisher": "Public authority", "published_at": "2026-09-10", "claim": claim, "text": claim},
+        role_resolution=role, page_type="OFFICIAL_DECISION", temporal={"active_on_edition_date": True},
+    )
     return {
+        "post_fetch_qualification": qualification,
         "observation_id": "OBS-1", "source_id": source_id, "origin": "official.gov.ma",
         "source_class": "primary", "verification_status": "VALIDATED_EVIDENCE",
         "event_skeleton": {"state": "CONCRETE_EVENT", "event_fingerprint": fingerprint, "title": title,
             "actor": "Public authority", "action": action_text, "object": obj,
             "topic": title, "published_at": "2026-09-10", "lead_paragraphs": f"Public authority {action_text} {obj}.",
             "geography": ["Morocco"], "temporal_relevance": {"active_on_edition_date": True}},
-        "source_role_resolution": {"document_type": "DIRECTIVE", "publisher_event_relation": "ISSUER"},
+        "source_role_resolution": role,
         "evidence_relation": "SUPPORTS", "directness": "DIRECT",
         "article_metadata": {"publisher": {"name": "Public authority"}},
         "provenance": {"action_id": action["action_id"], "originating_recovery_need_id": action["recovery_need_id"], "recovery_mode": action["recovery_mode"]},
@@ -157,6 +165,8 @@ def test_observed_official_actor_can_still_resolve_primary():
     action = _action(target="ACCOUNTABILITY", need="N-OFFICIAL")
     action.update({"known_entities": ["Prosecution Authority"], "action_type": "FETCH_URL", "question_id": "Q", "branch_id": "B", "expected_result_type": "EXTRACTED_SOURCE",
                    "provenance_requirements": {"required_role": None, "must_be_distinct_event": True}})
+    action["source_route"] = {"url": "https://prosecution.gov.ma/", "name": "Prosecution Authority",
+                              "role": "PRIMARY", "authority_class": "PRIMARY_ORIGINAL", "discovery_only": False}
     raw = {"url": "https://prosecution.gov.ma/directive", "canonical_url": "https://prosecution.gov.ma/directive",
            "title": "Prosecution Authority directive orders monitoring", "publisher": "Prosecution Authority",
            "text": "Prosecution Authority orders monitoring and rapid complaint processing during the election period. " * 4,
