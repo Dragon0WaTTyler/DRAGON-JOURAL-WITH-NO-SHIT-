@@ -43,7 +43,16 @@ def _write(path: Path, text: str):
             stream.write(text)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, path)
+        # A Windows reader can briefly deny replacement of the previous
+        # snapshot. Keep the flushed file intact and bound the wait to 70 ms.
+        for attempt in range(4):
+            try:
+                os.replace(temporary, path)
+                break
+            except PermissionError as exc:
+                if getattr(exc, "winerror", None) not in (5, 32) or attempt == 3:
+                    raise
+                time.sleep(0.01 * 2**attempt)
     finally:
         temporary.unlink(missing_ok=True)
 
