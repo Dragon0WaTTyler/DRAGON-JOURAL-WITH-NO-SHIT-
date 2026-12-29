@@ -1,5 +1,6 @@
 """Real local process regressions; all CLI boundaries use the fixture stub."""
 import ctypes
+import errno
 import json
 import os
 from pathlib import Path
@@ -147,7 +148,7 @@ def test_diagnostic_streams_are_durable_before_process_exit(fixture_cli):
             except FileNotFoundError:
                 pass
             except PermissionError as exc:
-                if os.name != "nt" or exc.winerror not in (5, 32, 33):
+                if os.name != "nt" or exc.errno != errno.EACCES:
                     raise
             time.sleep(0.02)
         else:
