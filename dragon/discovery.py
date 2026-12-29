@@ -758,6 +758,16 @@ def _rss_destination(link: str, endpoint: str) -> tuple[str, str] | None:
         return None
 
 
+def _atom_join(base: str, reference: str) -> str:
+    """Resolve a syntactically sound Atom reference or reject it."""
+    if re.search(r"[\s\\\x00-\x1f\x7f]", reference) or re.search(r"%(?![0-9a-fA-F]{2})", reference):
+        raise ValueError("invalid Atom URL reference")
+    parts = urlsplit(reference)
+    if (parts.scheme and (parts.scheme.lower() != "https" or not parts.netloc)) or (reference.startswith("//") and not parts.netloc):
+        raise ValueError("invalid Atom absolute URL")
+    return urljoin(base, reference)
+
+
 def discover_rss(xml: bytes, *, provider_id: str, endpoint: str) -> list[dict]:
     try:
         root = ElementTree.fromstring(xml)
@@ -772,7 +782,10 @@ def discover_rss(xml: bytes, *, provider_id: str, endpoint: str) -> list[dict]:
             # Atom defaults rel to alternate. Self, related and enclosure
             # destinations do not identify the article.
             base_key = "{http://www.w3.org/XML/1998/namespace}base"
-            base = urljoin(urljoin(endpoint, root.get(base_key, "")), node.get(base_key, ""))
+            try:
+                base = _atom_join(_atom_join(endpoint, root.get(base_key, "")), node.get(base_key, ""))
+            except ValueError:
+                continue
             alternatives = {}
             for element in link_nodes:
                 if (len(element) or element.get("rel", "alternate") not in
@@ -783,7 +796,10 @@ def discover_rss(xml: bytes, *, provider_id: str, endpoint: str) -> list[dict]:
                 href = (element.get("href") or "").strip()
                 if not href or href.startswith("#") or re.search(r"[\s\\\x00-\x1f\x7f]", href):
                     continue
-                target = _rss_destination(urljoin(urljoin(base, element.get(base_key, "")), href), endpoint)
+                try:
+                    target = _rss_destination(_atom_join(_atom_join(base, element.get(base_key, "")), href), endpoint)
+                except ValueError:
+                    continue
                 if target is not None:
                     alternatives.setdefault(target[0], (href, target))
             if len(alternatives) != 1:

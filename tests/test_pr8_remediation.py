@@ -200,3 +200,22 @@ def test_unproven_cleanup_is_bounded_failure(tmp_path, monkeypatch, probe_error)
                                     timeout=2, diagnostic_directory=tmp_path)
     assert caught.value.diagnostics["failure_code"] == "PROVIDER_PROCESS_CLEANUP_FAILED"
     assert time.monotonic() - start < 3
+
+
+@pytest.mark.parametrize("href", ["https://[invalid]/article", "https://", "//[invalid]/x", "javascript:alert(1)"])
+@pytest.mark.parametrize("method", ["feed_results", "execute"])
+def test_atom_bad_reference_preserves_neighbors(href, method):
+    from dragon.deep_research_executor import RssSearchAdapter
+    from types import SimpleNamespace
+    xml = (f'<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Before</title><link href="/before"/></entry><entry><title>Bad</title><link href="{href}"/></entry><entry><title>After</title><link href="/after"/></entry></feed>').encode()
+    response = SimpleNamespace(status=200, url="https://example.org/feed", body=xml)
+    adapter = RssSearchAdapter(adapter_id="fixture", endpoint_template="https://example.org/feed?q={query}", transport=lambda *args: response)
+    action = {"action_type": "SEARCH_DISCOVERY", "query": "offline"}
+    result = adapter.feed_results(response, action) if method == "feed_results" else adapter.execute(action)
+    assert [item["canonical_url"] for item in result] == ["https://example.org/before", "https://example.org/after"]
+    assert all(item["verification_provenance"] == "DISCOVERY_ONLY_RSS" for item in result)
+
+
+def test_atom_invalid_bases_are_isolated():
+    xml = b'<feed xmlns="http://www.w3.org/2005/Atom"><entry xml:base="https://[invalid]/"><link href="story"/></entry><entry><link xml:base="https://" href="story"/></entry><entry><link href="/valid"/></entry></feed>'
+    assert [x["discovered_url"] for x in discover(xml)] == ["https://example.org/valid"]
