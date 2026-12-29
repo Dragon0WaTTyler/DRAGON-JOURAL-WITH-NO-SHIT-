@@ -177,3 +177,26 @@ def test_poppler_render_failure_is_actionable(monkeypatch, tmp_path):
 @pytest.mark.parametrize("href", ["#section", "bad destination", "%ZZ", "file:///private"])
 def test_atom_invalid_href_does_not_become_feed_url(href):
     assert discover(atom('<link href="' + href + '"/>')) == []
+
+
+@pytest.mark.parametrize("probe_error", [False, True])
+def test_unproven_cleanup_is_bounded_failure(tmp_path, monkeypatch, probe_error):
+    from dragon import provider_process as module
+    factory = module._WindowsTree if os.name == "nt" else module._PosixTree
+    class UnprovenTree:
+        def __init__(self):
+            self.real = factory()
+        def __getattr__(self, key):
+            return getattr(self.real, key)
+        def empty(self):
+            if probe_error:
+                raise PermissionError("fixture probe denied")
+            return False
+    monkeypatch.setattr(module, "_WindowsTree" if os.name == "nt" else "_PosixTree", UnprovenTree)
+    monkeypatch.setattr(module, "CLEANUP_SECONDS", 0.3)
+    start = time.monotonic()
+    with pytest.raises(module.ProviderProcessFailure) as caught:
+        module.run_provider_process([sys.executable, "-c", "print('offline')"],
+                                    timeout=2, diagnostic_directory=tmp_path)
+    assert caught.value.diagnostics["failure_code"] == "PROVIDER_PROCESS_CLEANUP_FAILED"
+    assert time.monotonic() - start < 3
