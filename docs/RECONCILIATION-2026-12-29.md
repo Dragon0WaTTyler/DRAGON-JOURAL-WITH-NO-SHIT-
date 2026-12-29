@@ -66,3 +66,25 @@ provider and editorial handoff, Arabic review, human cover and layout review,
 a real validated edition and unattended recovery trials remain outstanding.
 Follow the V5 specification and local cutover procedure. V4 remains available.
 This recovery changes no schedules, research budgets or delivery settings.
+
+
+## PR 8 review remediation
+
+Local PDF preflight and contact-sheet rendering share Poppler discovery.
+Install Poppler and expose pdftoppm on PATH, or set DRAGON_PDFTOPPM to an
+absolute executable path. An explicit invalid setting blocks execution.
+Preflight checks the executable and renders a synthetic PDF to validate its
+PNG output. Rendering remains mandatory and repeats executable validation.
+Probe and render timeouts are ten and sixty seconds.
+
+Atom discovery selects safe HTML alternate links, including the default
+alternate relation, relative destinations and XML base. It ignores self,
+related and enclosure links. Duplicate destinations are collapsed within an
+entry. Multiple distinct eligible article destinations remain ambiguous and
+are rejected. Discovery continues to require source acquisition and evidence
+qualification.
+
+POSIX cleanup already polls the direct child before probing the group.
+Regression coverage checks departed groups, surviving members, termination
+errors and the actual sleeping-child timeout on Linux. The Windows run
+exercises platform-independent doubles and existing Windows containment.

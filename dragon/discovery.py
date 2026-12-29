@@ -768,13 +768,32 @@ def discover_rss(xml: bytes, *, provider_id: str, endpoint: str) -> list[dict]:
     for position, node in enumerate(nodes):
         title = node.findtext("title") or node.findtext("{http://www.w3.org/2005/Atom}title") or ""
         link_nodes = list(node.findall("link")) + list(node.findall("{http://www.w3.org/2005/Atom}link"))
-        if len(link_nodes) != 1 or len(link_nodes[0]):
-            continue
-        link = node.findtext("link")
-        if not link:
-            atom_link = node.find("{http://www.w3.org/2005/Atom}link")
-            link = atom_link.get("href") if atom_link is not None else None
-        destination = _rss_destination(link or "", endpoint)
+        if node.tag == "{http://www.w3.org/2005/Atom}entry":
+            # Atom defaults rel to alternate. Self, related and enclosure
+            # destinations do not identify the article.
+            base_key = "{http://www.w3.org/XML/1998/namespace}base"
+            base = urljoin(urljoin(endpoint, root.get(base_key, "")), node.get(base_key, ""))
+            alternatives = {}
+            for element in link_nodes:
+                if (len(element) or element.get("rel", "alternate") not in
+                        ("alternate", "http://www.iana.org/assignments/relation/alternate")
+                        or element.get("type", "").split(";")[0].strip().lower()
+                        not in ("", "text/html", "application/xhtml+xml")):
+                    continue
+                href = (element.get("href") or "").strip()
+                if not href or href.startswith("#") or re.search(r"[\s\\\x00-\x1f\x7f]", href):
+                    continue
+                target = _rss_destination(urljoin(urljoin(base, element.get(base_key, "")), href), endpoint)
+                if target is not None:
+                    alternatives.setdefault(target[0], (href, target))
+            if len(alternatives) != 1:
+                continue
+            link, destination = next(iter(alternatives.values()))
+        else:
+            if len(link_nodes) != 1 or len(link_nodes[0]):
+                continue
+            link = node.findtext("link")
+            destination = _rss_destination(link or "", endpoint)
         if destination is None:
             continue
         url, mechanism = destination

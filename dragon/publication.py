@@ -710,10 +710,8 @@ def build_pdf_contact_sheet(path: Path, destination: Path, *, columns: int = 4) 
     # Rasterize page content, including vector text and genuinely empty pages.
     with TemporaryDirectory(prefix="dragon-pdf-contact-") as temporary:
         prefix = Path(temporary) / "page"
-        subprocess.run(
-            ["pdftoppm", "-scale-to", str(thumb_size[1]), "-png", str(path.resolve()), str(prefix)],
-            check=True, capture_output=True, timeout=60,
-        )
+        from .poppler import rasterize_pdf
+        rasterize_pdf(path, prefix, thumb_size[1])
         pages = sorted(Path(temporary).glob("page-*.png"))
         if len(pages) != len(reader.pages):
             raise ValueError("PDF contact-sheet raster page count changed")

@@ -403,7 +403,21 @@ def _pdf_runtime() -> str:
     payload.seek(0)
     if len(PdfReader(payload).pages) != 1:
         raise RuntimeError("PREFLIGHT_PDF_RUNTIME_INVALID")
-    return "Pillow PDF encode/readback with Arabic reshaping and bidi support"
+    from tempfile import TemporaryDirectory
+    from .poppler import rasterize_pdf, DIAGNOSTIC
+    with TemporaryDirectory(prefix="dragon-pdf-preflight-") as temporary:
+        pdf = Path(temporary) / "probe.pdf"
+        pdf.write_bytes(payload.getvalue())
+        rasterize_pdf(pdf, Path(temporary) / "probe")
+        pages = list(Path(temporary).glob("probe-*.png"))
+        if len(pages) != 1:
+            raise RuntimeError(DIAGNOSTIC)
+        try:
+            with Image.open(pages[0]) as raster:
+                raster.verify()
+        except (OSError, ValueError) as exc:
+            raise RuntimeError(DIAGNOSTIC) from exc
+    return "PDF encode/readback, Arabic shaping and Poppler rasterization verified"
 
 
 def _timezone(name: str) -> str:
