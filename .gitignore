@@ -26,3 +26,15 @@ editions/2099/
 evolution/reports/2099-*.json
 investigations/CASE-*/
 tmp/
+
+# Local captures and operational transfers stay outside publication history.
+/docs/evidence/
+/docs/evaluations/
+/tests/fixtures/source_navigation/
+/tests/fixtures/pilot1/
+/tests/fixtures/pilot2/
+*.body
+*.response.json
+*.fernet
+*.enc
+*.key

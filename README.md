@@ -459,3 +459,11 @@ Those contracts survive only for legacy runs/fallback until production cutover.
 must not compete with V5 as the future contract or be rewritten into Arabic
 retroactively. See the reconciliation report's occurrence classification for
 the current/legacy/historical/fixture boundaries.
+
+## Source continuity
+
+See [the December reconciliation](docs/RECONCILIATION-2026-12-29.md),
+[development and publication checks](docs/REPOSITORY-SYNC.md) and
+[historical project decisions](PROJECT_HISTORY.md). Use the fetched remote
+baseline specified in the workflow. Private acceptance inputs and encrypted
+transfers are restored separately. Production remains blocked.
