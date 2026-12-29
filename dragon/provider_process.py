@@ -165,6 +165,7 @@ class _WindowsTree:
 class _PosixTree:
     def __init__(self):
         self.pid, self.terminated = None, False
+        self.process = None
 
     @property
     def identity(self):
@@ -172,6 +173,7 @@ class _PosixTree:
 
     def start(self, process):
         self.pid = process.pid
+        self.process = process
 
     def members(self):
         return [self.pid] if self.pid else []
@@ -185,6 +187,10 @@ class _PosixTree:
             self.terminated = True
 
     def empty(self):
+        if self.process is None:
+            return True
+        # Reap an exited leader before probing for surviving group members.
+        self.process.poll()
         try:
             os.killpg(self.pid, 0)
         except ProcessLookupError:

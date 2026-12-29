@@ -44,6 +44,9 @@ def git(root, *args):
 
 @pytest.fixture
 def isolated(tmp_path, monkeypatch):
+    # The synthetic receipt models a Windows host even on POSIX CI.
+    # Keep the actual receipt, file hashes and expiry checks in use.
+    monkeypatch.setattr("dragon.dynamic_browser._windows_containment_available", lambda: True)
     primary = tmp_path / "production"
     primary.mkdir()
     shutil.copytree(SOURCE / "config", primary / "config")

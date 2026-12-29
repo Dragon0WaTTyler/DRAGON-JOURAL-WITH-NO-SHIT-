@@ -44,7 +44,7 @@ Review full files, commit messages and every intermediate diff. Check
 `git rev-list --objects origin/main..HEAD` and scan new blobs as well as
 the patch history. A deletion cannot sanitize history.
 
-Use a fresh branch name and a clean checkout. Install Gitleaks separately for
+Use a clean checkout and a fresh name for each new topic. Install Gitleaks separately for
 publication. Review the GitHub repository, identity, write permission, intended
 audience and requested action. Keep a private JSON receipt containing
 `branch`, `sha`, `base` (full fetched main SHA), `paths` (exact reviewed
@@ -54,14 +54,15 @@ evidence for this exact commit. The receipt records human attestations.
 The tool cannot authenticate a reviewer or establish the truth of test claims.
 
 Run `python scripts/sync_health.py --ledger <ledger> --gate <receipt>`.
-It checks the live destination and main, refuses an existing destination
+It checks the live destination and main, refuses an unreviewed destination
 branch, reruns Gitleaks, and returns nonzero on failure. Stop on any error.
 The command never pushes. Only after success, push the reviewed SHA to its
 explicit topic ref with tags disabled, then open a PR against main. Never use
-force, mirror, all-branch or tag pushes. A changed base, existing topic,
+force, mirror, all-branch or tag pushes. A changed base, changed topic,
 failed CI, unreviewed bytes or missing authorization requires renewed review.
-For updates to a published topic use a fresh reviewed topic and link the
-superseding PR. Observe branch protection and require owner approval to merge.
+For an authorized update to the same PR, include the reviewed full topic SHA
+as `previous_remote` in a new receipt. The live tip must match exactly and
+be a strict ancestor of the candidate with current main in its history. Observe branch protection and require owner approval to merge.
 
 ## Read-back and recovery
 

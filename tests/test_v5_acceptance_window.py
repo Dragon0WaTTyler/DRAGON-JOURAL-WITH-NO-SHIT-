@@ -285,3 +285,21 @@ def test_expired_absolute_window_never_starts_process(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="expired before process start"):
         run_provider_process([sys.executable, "-c", "print('forbidden')"], timeout=60,
             expires_at=datetime.now(timezone.utc) - timedelta(seconds=1), diagnostic_directory=tmp_path)
+
+
+def test_posix_reaps_leader_but_checks_surviving_group(monkeypatch):
+    from dragon import provider_process
+    from types import SimpleNamespace
+
+    polls = []
+    tree = provider_process._PosixTree()
+    tree.start(SimpleNamespace(pid=42, poll=lambda: polls.append(True)))
+
+    def probe(pid, sig):
+        assert (pid, sig) == (42, 0) and polls
+        if len(polls) > 1:
+            raise ProcessLookupError
+
+    monkeypatch.setattr(provider_process.os, "killpg", probe, raising=False)
+    assert not tree.empty()
+    assert tree.empty()

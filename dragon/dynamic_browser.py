@@ -199,6 +199,10 @@ def run_worker(runtime, worker, request, *, workspace, job_factory=WindowsJob, t
         return {"schema_version":1,"status":"FAIL","code":"DYNAMIC_NORMALIZATION_FAILURE","detail":str(exc),"host":receipt}
 
 
+def _windows_containment_available():
+    return os.name == "nt"
+
+
 class DynamicBrowserExtractor:
     def __init__(self, *, root, runtime, directory, diagnostic=False, runner=run_worker):
         self.root,self.runtime,self.directory=Path(root),Path(runtime),Path(directory)
@@ -209,7 +213,7 @@ class DynamicBrowserExtractor:
     def readiness(self):
         if not self.runtime.is_file():
             return {"state":"SOURCE_DYNAMIC_ADAPTER_UNAVAILABLE","reasons":["RUNTIME_MISSING"]}
-        if os.name!="nt":
+        if not _windows_containment_available():
             return {"state":"SOURCE_DYNAMIC_ADAPTER_UNAVAILABLE","reasons":["WINDOWS_CONTAINMENT_NOT_AVAILABLE"]}
         try:
             data=(self.directory/"readiness.json").read_bytes()

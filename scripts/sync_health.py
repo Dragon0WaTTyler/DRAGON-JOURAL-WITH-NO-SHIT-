@@ -93,6 +93,16 @@ def gate(receipt, base, head, branch, changes, dirty):
     return issues
 
 
+def remote_matches(remote, base, branch, previous, head):
+    expected = [base + "\trefs/heads/main"]
+    if previous is not None:
+        if (not re.fullmatch("[0-9a-f]{40}", previous) or previous == head
+                or counts(base, previous)[0] or counts(previous, head)[0]):
+            return False
+        expected.append(previous + "\trefs/heads/" + branch)
+    return sorted(remote.splitlines()) == sorted(expected)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true")
@@ -125,7 +135,7 @@ def main():
             issues.append("DESTINATION")
         else:
             remote = git("ls-remote", "--heads", url, "refs/heads/main", "refs/heads/" + branch)
-            if remote != base + "\trefs/heads/main":
+            if not remote_matches(remote, base, branch, receipt.get("previous_remote"), head):
                 issues.append("REMOTE_CHANGED_OR_BRANCH_EXISTS")
     if git("rev-parse", "--is-shallow-repository") == "true":
         issues.append("INCOMPLETE_HISTORY")

@@ -141,7 +141,17 @@ def test_consistent_pdf_extraction_preserves_arabic_month_date_in_metadata(monke
     assert value["publication_date"]["date_normalization"] == "ARABIC_MONTH_NAME_V1"
 
 
-def test_arabic_layout_digit_disagreement_blocks_pdf_evidence():
+def test_arabic_layout_digit_disagreement_blocks_pdf_evidence(monkeypatch):
+    from pypdf import PageObject
+    extract = PageObject.extract_text
+
+    def conflicting_layout(page, *args, **kwargs):
+        # Font and extractor versions can agree. Inject a layout-only numeric
+        # token into this synthetic page so the rejection case is deterministic.
+        text = extract(page, *args, **kwargs)
+        return text + " 987654" if kwargs.get("extraction_mode") == "layout" else text
+
+    monkeypatch.setattr(PageObject, "extract_text", conflicting_layout)
     font = next((p for p in (Path("C:/Windows/Fonts/arial.ttf"), Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) if p.exists()), None)
     if not font:
         pytest.skip("no Unicode Arabic fixture font")

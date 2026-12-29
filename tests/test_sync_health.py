@@ -56,3 +56,19 @@ def test_history_retains_deleted_private_path(tmp_path, monkeypatch):
                 base + "..HEAD").split("\0")
     assert "capture.body" in paths
     assert "RESTRICTED_PATH" in check(paths=paths)
+
+
+def test_remote_update_requires_exact_reviewed_fast_forward(monkeypatch):
+    from scripts import sync_health as sync
+    base, prior, head = (letter * 40 for letter in "abc")
+    main = base + "\trefs/heads/main"
+    live = main + "\n" + prior + "\trefs/heads/codex/test"
+    monkeypatch.setattr(sync, "counts", lambda a, b: [0, 1])
+    assert sync.remote_matches(main, base, "codex/test", None, head)
+    assert sync.remote_matches(live, base, "codex/test", prior, head)
+    assert not sync.remote_matches(live, base, "codex/test", None, head)
+    assert not sync.remote_matches(main, base, "codex/test", prior, head)
+    for changed in (base, prior):
+        assert not sync.remote_matches(live.replace(changed, "d"*40), base, "codex/test", prior, head)
+    monkeypatch.setattr(sync, "counts", lambda a, b: [int(a == prior), 1])
+    assert not sync.remote_matches(live, base, "codex/test", prior, head)
