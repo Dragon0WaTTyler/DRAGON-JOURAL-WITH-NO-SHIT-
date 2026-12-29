@@ -139,12 +139,20 @@ def test_diagnostic_streams_are_durable_before_process_exit(fixture_cli):
         while time.monotonic() < deadline:
             paths = [(capture / f"incremental.{name}.log", marker) for name, marker in
                      (("stdout", "STDOUT_BEFORE_TIMEOUT"), ("stderr", "STDERR_BEFORE_TIMEOUT"))]
-            if all(path.exists() and marker in path.read_text() for path, marker in paths):
-                break
+            try:
+                # A Windows rename can deny a simultaneous open. Sample both
+                # streams again within the same deadline, never after exit.
+                if all(marker in path.read_text() for path, marker in paths):
+                    break
+            except FileNotFoundError:
+                pass
+            except PermissionError as exc:
+                if os.name != "nt" or exc.winerror not in (5, 32, 33):
+                    raise
             time.sleep(0.02)
+        else:
+            pytest.fail("Both diagnostic markers must be readable before timeout")
         assert worker.is_alive()
-        assert "STDERR_BEFORE_TIMEOUT" in (capture / "incremental.stderr.log").read_text()
-        assert "STDOUT_BEFORE_TIMEOUT" in (capture / "incremental.stdout.log").read_text()
     finally:
         worker.join(timeout=1.5 + CLEANUP_SECONDS + 2)
     assert not worker.is_alive() and len(failures) == 1
