@@ -243,6 +243,22 @@ def _acceptance_workspace_changes(root: Path, edition_date: str, run_id: str) ->
     return changes
 
 
+def validate_acceptance_branch(root: Path) -> str:
+    branch = _git_output(root, ["branch", "--show-current"])
+    if not branch.startswith("codex/"):
+        raise ResearchAcceptanceError("ACCEPTANCE_BRANCH_UNAUTHORIZED", f"expected a codex development branch, got {branch or 'DETACHED'}")
+    return branch
+
+
+def validate_acceptance_checkout(root: Path, edition_date: str, run_id: str) -> str:
+    """Check the same branch and workspace rules before and during execution."""
+    branch = validate_acceptance_branch(root)
+    changes = _acceptance_workspace_changes(root, edition_date, run_id)
+    if changes:
+        raise ResearchAcceptanceError("ACCEPTANCE_WORKTREE_DIRTY", "\n".join(changes[:20]))
+    return branch
+
+
 def _probe_general_search(config: dict[str, Any]) -> dict[str, Any]:
     """Check only the private local service response; it yields no evidence."""
     base_url = str(config.get("base_url") or "")
@@ -262,6 +278,23 @@ def _probe_general_search(config: dict[str, Any]) -> dict[str, Any]:
     return {"status": "PASS", "endpoint": f"{parsed.scheme}://{parsed.netloc}", "http_status": status, "bytes_sampled": len(payload)}
 
 
+def validate_acceptance_research_config(root: Path) -> dict[str, Any]:
+    """Validate deterministic research configuration without a search request."""
+    general_path = root / "config" / "general-search.yaml"
+    try:
+        general = yaml.safe_load(general_path.read_text(encoding="utf-8"))
+        if not isinstance(general, dict) or general.get("enabled") is not True or general.get("integration_test_status") != "PASS":
+            raise ValueError("general search is not enabled and verified")
+        load_source_coverage(root / "config" / "source-coverage.yaml", {section_id for section_id, _ in SECTION_HEADINGS})
+        load_research_budget_config(root / "config" / "research-budget.yaml")
+        load_deep_research_config(root / "config" / "deep-research.yaml", root / "config" / "deep-research-schema.json")
+    except Exception as exc:
+        raise ResearchAcceptanceError("ACCEPTANCE_RESEARCH_CONFIG_INVALID", str(exc)) from exc
+    if discovery_adapter_from_config(root) is None:
+        raise ResearchAcceptanceError("RESEARCH_ADAPTER_UNAVAILABLE", "no configured local discovery adapter")
+    return general
+
+
 def audit_acceptance_environment(
     root: Path,
     *,
@@ -276,6 +309,12 @@ def audit_acceptance_environment(
     requested_date = date.fromisoformat(edition_date)
     config = load_local_config(root)
     timezone = str(config["timezone"])
+    from dragon.acceptance_window import active_window, revalidate_window
+    window = active_window(root)
+    if window is not None:
+        revalidate_window(root)
+        if now is not None or technical_validation:
+            raise ResearchAcceptanceError("ISOLATED_TECHNICAL_OVERRIDE_FORBIDDEN", "Owner windows use the real clock")
     current = now or datetime.now(ZoneInfo(timezone))
     if current.tzinfo is None:
         current = current.replace(tzinfo=ZoneInfo(timezone))
@@ -299,41 +338,28 @@ def audit_acceptance_environment(
             f"technical acceptance requires the actual local date {current.date().isoformat()}, got {requested_date.isoformat()}",
         )
     deadline_missed = current.timetz().replace(tzinfo=None) > deadline
-    if not technical_validation and requested_date == current.date() and deadline_missed:
+    if window is not None and (edition_date != window["edition_date"] or requested_date != current.date()):
+        raise ResearchAcceptanceError("ACCEPTANCE_WINDOW_DATE_INVALID", "Owner window requires the actual Casablanca edition date")
+    if window is None and not technical_validation and requested_date == current.date() and deadline_missed:
         raise ResearchAcceptanceError(
             "ACCEPTANCE_DEADLINE_PASSED",
             f"current local time {current.isoformat()} is after configured deadline {deadline.isoformat(timespec='minutes')} {timezone}",
         )
-    branch = _git_output(root, ["branch", "--show-current"])
-    if not branch.startswith("codex/"):
-        raise ResearchAcceptanceError("ACCEPTANCE_BRANCH_UNAUTHORIZED", f"expected a codex development branch, got {branch or 'DETACHED'}")
-    changes = _acceptance_workspace_changes(root, edition_date, run_id)
-    if changes:
-        raise ResearchAcceptanceError("ACCEPTANCE_WORKTREE_DIRTY", "\n".join(changes[:20]))
-    general_path = root / "config" / "general-search.yaml"
-    try:
-        general = yaml.safe_load(general_path.read_text(encoding="utf-8"))
-        if not isinstance(general, dict) or general.get("enabled") is not True or general.get("integration_test_status") != "PASS":
-            raise ValueError("general search is not enabled and verified")
-        load_source_coverage(root / "config" / "source-coverage.yaml", {section_id for section_id, _ in SECTION_HEADINGS})
-        load_research_budget_config(root / "config" / "research-budget.yaml")
-        load_deep_research_config(root / "config" / "deep-research.yaml", root / "config" / "deep-research-schema.json")
-    except Exception as exc:  # configuration parsers provide detailed deterministic failures
-        raise ResearchAcceptanceError("ACCEPTANCE_RESEARCH_CONFIG_INVALID", str(exc)) from exc
+    branch = validate_acceptance_checkout(root, edition_date, run_id)
+    general = validate_acceptance_research_config(root)
     probe = (service_probe or _probe_general_search)(general)
     if not isinstance(probe, dict) or probe.get("status") != "PASS":
         raise ResearchAcceptanceError("GENERAL_SEARCH_UNHEALTHY", "acceptance service probe did not pass")
-    if discovery_adapter_from_config(root) is None:
-        raise ResearchAcceptanceError("RESEARCH_ADAPTER_UNAVAILABLE", "no configured local discovery adapter")
     return {
         "status": "PASS",
-        "mode": acceptance_mode,
+        "mode": window["mode"] if window is not None else acceptance_mode,
         "edition_date": edition_date,
         "checked_at": current.isoformat(),
         "target_deadline": f"{deadline.isoformat(timespec='minutes')} {timezone}",
         "production_deadline_status": "PRODUCTION_DEADLINE_MISSED" if deadline_missed else "PRODUCTION_DEADLINE_NOT_MISSED",
         "technical_validation": technical_validation,
-        "on_time_production_readiness": "NOT_APPLICABLE_TECHNICAL_VALIDATION" if technical_validation else "NOT_EVALUATED",
+        "on_time_production_readiness": "NOT_APPLICABLE_ISOLATED_ACCEPTANCE" if window else ("NOT_APPLICABLE_TECHNICAL_VALIDATION" if technical_validation else "NOT_EVALUATED"),
+        "owner_execution_window": window,
         "branch": branch,
         "workspace_clean_before_run": True,
         "provider_requirement": "NOT_APPLICABLE_PROVIDER_FREE_ACCEPTANCE",

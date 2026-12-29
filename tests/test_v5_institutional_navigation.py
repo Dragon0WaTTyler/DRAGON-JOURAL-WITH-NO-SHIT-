@@ -87,6 +87,28 @@ def test_listing_without_detail_is_not_evidence() -> None:
     assert extract_listing_child_links(raw, semantic_target="SERVICE", edition_date="2026-09-13") == []
 
 
+def test_iso_dated_listing_link_is_ranked_without_crashing() -> None:
+    raw = {"url": "https://agency.gov.ma/notices", "links": [
+        {"url": "https://agency.gov.ma/notices/registration", "text": "Registration notice 2026-09-13"},
+        {"url": "https://agency.gov.ma/notices/invalid", "text": "Registration notice 2026-99-99"},
+    ]}
+    links = extract_listing_child_links(raw, semantic_target="SERVICE", edition_date="2026-09-13")
+    assert next(item for item in links if item["url"].endswith("registration"))["possible_date"] == "2026-09-13"
+    assert next(item for item in links if item["url"].endswith("invalid"))["possible_date"] is None
+
+
+def test_relative_listing_links_resolve_and_deduplicate():
+    raw = {"url": "https://agency.gov.ma/news/", "links": [
+        {"url": "../notices/registration-2026.pdf", "text": "Registration notice 2026-09-13"},
+        {"url": "https://agency.gov.ma/notices/registration-2026.pdf", "text": "Duplicate"},
+        {"url": "javascript:alert(1)", "text": "Registration notice"},
+    ]}
+    links = extract_listing_child_links(raw, semantic_target="SERVICE", edition_date="2026-09-13")
+    assert len(links) == 1
+    assert links[0]["url"] == "https://agency.gov.ma/notices/registration-2026.pdf"
+    assert links[0]["parent_url"] == "https://agency.gov.ma/news/"
+
+
 def test_official_notice_structured_fields_can_form_event_without_newsroom_date() -> None:
     skeleton = extract_event_skeleton({
         "title": "Registration notice for eligible applicants", "title_state": "TITLE_RESOLVED",
@@ -138,13 +160,15 @@ def test_listing_child_followup_uses_existing_bounded_slot() -> None:
         def __init__(self): self.actions = []
         def execute(self, value):
             self.actions.append(value)
+            if not value.get("target"):
+                return []
             if value["target"].endswith("/notices"):
                 return [{"url": value["target"], "canonical_url": value["target"], "title": "Current notices", "text": "Registration closes 2026-09-22. See the detail notice for the procedure and authority.", "links": [{"url": "https://agency.gov.ma/notices/registration-2026", "text": "Registration deadline 22 September 2026"}], "source_class": "official", "publisher": "Public Agency", "fetch_status": "FETCHED", "content_hash": "a" * 64, "published_at": "2026-09-01"}]
             return [{"url": value["target"], "canonical_url": value["target"], "title": "Registration deadline 22 September 2026", "text": "Public Agency announces the registration procedure. Registration closes 2026-09-22 for eligible applicants in Morocco. " * 8, "source_class": "official", "publisher": "Public Agency", "fetch_status": "FETCHED", "content_hash": "b" * 64, "published_at": "2026-09-01"}]
 
     adapter = Adapter()
     result = execute_research_round(job, adapter, CONFIG, actions=[action])
-    assert any(item["target"].endswith("registration-2026") for item in adapter.actions)
+    assert any((item.get("target") or "").endswith("registration-2026") for item in adapter.actions)
     listing = next(item for item in result["observations"] if item.get("page_type") == "LISTING_PAGE")
     assert listing["listing_resolution_state"] == "CHILD_DETAIL_SELECTED"
     assert result["budget_consumed"]["lead_followups"] == 1

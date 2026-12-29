@@ -20,18 +20,49 @@ from dragon.lock import RunLock,DuplicateRunError,process_alive as posix_process
 def implementation_identity(root):
     paths=["dragon/"+name for name in ("dynamic_browser.py","browser_worker.py","browser_windows.py",
         "browser_protocol.py","discovery.py","deep_research_executor.py")]+["dragon_browser_readiness.py"]
-    return {name:hashlib.sha256((root/name).read_bytes()).hexdigest() for name in paths}
+    identity = {name:hashlib.sha256((root/name).read_bytes()).hexdigest() for name in paths}
+    from dragon.isolated_acceptance import current_identity
+    isolated = current_identity(root)
+    if isolated is not None:
+        identity["isolated_acceptance"] = isolated
+    return identity
+
+
+def git_repository_paths(root):
+    """Return the worktree root, per-worktree Git dir, and shared Git dir."""
+    result=subprocess.run(["git","-C",str(Path(root).resolve()),"rev-parse","--path-format=absolute",
+        "--show-toplevel","--git-dir","--git-common-dir"],capture_output=True,text=True,check=True,timeout=10)
+    paths=[Path(line).resolve() for line in result.stdout.splitlines() if line.strip()]
+    if len(paths)!=3:
+        raise ValueError("Git did not return all repository paths")
+    return tuple(paths)
 
 
 def local_browser_directory(root):
-    result=subprocess.run(["git","-C",str(root),"rev-parse","--git-common-dir"],capture_output=True,text=True,check=True,timeout=10)
-    directory=Path(result.stdout.strip())
-    return (directory if directory.is_absolute() else root/directory).resolve()/"dragon"/"dynamic-browser"
+    """Keep browser receipts and captures in the repository's shared Git directory."""
+    from dragon.isolated_acceptance import current_identity, evidence_directory
+    if current_identity(root) is not None:
+        return evidence_directory(root)/"dynamic-browser"
+    _,_,common_dir=git_repository_paths(root)
+    return common_dir/"dragon"/"dynamic-browser"
+
+
+def browser_lock_path(root, directory):
+    """Isolated captures must still share the single repository browser slot."""
+    from dragon.isolated_acceptance import current_identity
+    if current_identity(root) is not None:
+        return git_repository_paths(root)[2]/"dragon"/"dynamic-browser"/"dynamic-job.lock"
+    return Path(directory)/"dynamic-job.lock"
 
 
 def check_readiness(receipt, *, root, runtime, now=None):
     """Fail closed on stale/missing proofs, changed code, runtime or policy."""
     reasons=[]
+    from dragon.isolated_acceptance import revalidate_active, IsolatedAcceptanceError
+    try:
+        revalidate_active(root)
+    except IsolatedAcceptanceError as exc:
+        return {"state":"SOURCE_DYNAMIC_ADAPTER_UNAVAILABLE","reasons":[exc.code]}
     moment=now or datetime.now(timezone.utc)
     if receipt.get("status")!="DYNAMIC_BROWSER_BACKEND_READY": reasons.append("READINESS_NOT_PASS")
     required={"secure_launch","renderer_sandbox","strict_tls","tls_negative","structured_response",
@@ -246,7 +277,7 @@ class DynamicBrowserExtractor:
         capture=self.directory/"attempts"/str(uuid4())
         capture.mkdir(parents=True)
         (capture/"implementation.json").write_text(json.dumps(implementation_identity(self.root),indent=2),encoding="utf-8")
-        lock=RunLock(self.directory/"dynamic-job.lock","UTC",alive=process_alive if os.name=="nt" else posix_process_alive)
+        lock=RunLock(browser_lock_path(self.root,self.directory),"UTC",alive=process_alive if os.name=="nt" else posix_process_alive)
         request={"schema_version":1,"operation":("offline_probe" if self.diagnostic=="offline" else "probe" if self.diagnostic else "acquire"),
                  "url":response.url,"navigation_ms":LIMITS["navigation_ms"],
                  "workspace":None,"lineage":lineage or {}}
@@ -310,7 +341,10 @@ def dynamic_extractor_from_config(root,*,diagnostic=False):
     if entry is None: return None
     directory=local_browser_directory(root)
     try:
-        local=json.loads((directory/"runtime.json").read_text(encoding="utf-8"))
+        from dragon.isolated_acceptance import current_identity
+        isolated=current_identity(root)
+        local=({"python_executable":isolated["browser_runtime"]["python_executable"],"enabled":True}
+               if isolated is not None else json.loads((directory/"runtime.json").read_text(encoding="utf-8")))
         if set(local) not in ({"python_executable"},{"python_executable","enabled"}) or not Path(local["python_executable"]).is_absolute():
             raise ValueError("Runtime binding must contain an absolute Python executable")
         if "enabled" in local and type(local["enabled"]) is not bool:

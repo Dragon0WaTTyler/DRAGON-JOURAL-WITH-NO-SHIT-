@@ -132,6 +132,8 @@ def _editorial_word_budget(root: Path) -> dict[str, Any]:
 
 def load_local_config(root: Path) -> dict[str, Any]:
     config = load_mapping(root / "config" / "local-automation.yaml")
+    if config.get("mode") == "ISOLATED_RESEARCH_ACCEPTANCE" or "isolated_acceptance" in config:
+        raise ValueError("SCHEDULER_ISOLATED_MANIFEST_FORBIDDEN: acceptance identity is not production configuration")
     if config.get("version") != 5:
         raise ValueError("CONFIG_VERSION_UNSUPPORTED: local automation must be Version 5")
     stages = config.get("orchestrator", {}).get("stages")

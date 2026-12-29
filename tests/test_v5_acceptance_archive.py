@@ -20,6 +20,11 @@ ROOT = Path(__file__).resolve().parents[1]
 DATE = "2099-12-29"
 
 
+@pytest.fixture(autouse=True)
+def _host_independent_repository(offline_acceptance_root, monkeypatch):
+    monkeypatch.setattr(__import__(__name__, fromlist=["ROOT"]), "ROOT", offline_acceptance_root)
+
+
 def test_storage_proof_survives_source_deletion_and_detects_all_failure_cases(tmp_path):
     result = prove_acceptance_archive(ROOT, tmp_path / "archive")
     assert result["provider_calls"] == 0

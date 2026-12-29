@@ -41,3 +41,28 @@ The separate machine chaos receipt at
 `acceptance/machine/failure-injection/receipt.json` records 34 scenarios and
 152 passing targeted tests for the same current runtime fingerprint. It remains
 machine evidence only until a human review is recorded.
+
+## Cloud source reconciliation, 2026-12-12
+
+The migration source `5236a27ad7ec887e5ad10decc4dd5cb0b8365184` records
+738 passed / 2 skipped before its changes and 739 passed / 2 skipped afterward
+on Windows Python 3.14.5. Those remain historical results on the older branch.
+The retained newer-source Cloud log at `c7c4f5f6e04c9f7578cb2e7bc22efcd13f2a3686`
+records 1,047 passed, 14 skipped and three warnings with rendering enabled on
+a clean `codex/ci-verification` branch. Source and platform differ, so these
+counts do not establish a regression comparison.
+
+The 14 Cloud skips comprise six Windows-only Job Object/token integrations,
+five retrieval checks missing their preserved parent/comparison evidence, and
+three replay checks missing exact immutable October 4 bundles. The three
+warnings comprise two WeasyPrint URL-fetcher dict deprecations and one optional
+PySocks dependency warning. The two old Windows skips were the legacy native
+rendering smoke tests, enabled in the Cloud full run.
+
+Reconciliation targeted verification passed **66 tests, zero skipped, zero
+failed**, in 11.37 seconds with real EPUBCheck enabled. It covers the new cover
+lineage fixture, existing design/assets/publication/EPUB checks and repository
+contracts. Dependencies passed pip check. The full suite was not repeated.
+Commands, script verification limits and open visual failure are recorded in
+[CLOUD-SOURCE-RECONCILIATION-2026-12-12.md](CLOUD-SOURCE-RECONCILIATION-2026-12-12.md).
+These results do not advance production acceptance.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dragon.discovery import extract_article_metadata
+import pytest
 
 
 def _metadata(head: str, body: str = "") -> dict:
@@ -30,6 +31,7 @@ def test_jsonld_newsarticle_wins_title_date_publisher_and_author() -> None:
     assert value["publisher"]["name"] == "Example News"
     assert value["publisher"]["state"] == "PUBLISHER_RESOLVED_ARTICLE_ROLE_PENDING"
     assert value["attribution"]["author_byline"] == "A. Reporter"
+    assert value["attribution"]["article_origin_state"] == "ORIGINAL_UNKNOWN"
 
 
 def test_jsonld_graph_and_nested_author_are_supported() -> None:
@@ -73,6 +75,35 @@ def test_attribution_preserves_wire_and_partner_hints_without_trust() -> None:
     assert value["attribution"]["author_byline"] == "Named author"
     assert value["attribution"]["wire_credit"] == "REUTERS"
     assert value["attribution"]["article_origin_state"] == "WIRE_REPUBLICATION"
+
+
+@pytest.mark.parametrize("credit", ["Maghreb Arabe Presse", "MAP", "وكالة المغرب العربي للأنباء", "(ومع: 01 شتنبر 2026)"])
+def test_moroccan_wire_credit_is_not_original_newsroom_reporting(credit):
+    value = _metadata("<meta name='author' content='A Reporter'>", f"<article>{credit}</article>")
+    assert value["attribution"]["wire_credit"] == "MAP"
+    assert value["attribution"]["article_origin_state"] == "WIRE_REPUBLICATION"
+
+
+def test_ordinary_map_is_not_an_agency_credit():
+    value = _metadata("<meta name='author' content='A Reporter'>", "<article>A map shows the service locations.</article>")
+    assert value["attribution"]["wire_credit"] is None
+    value = _metadata("<meta name='author' content='A Reporter'>", "<article>ومع استمرار التسجيل تم افتتاح الخدمة.</article>")
+    assert value["attribution"]["wire_credit"] is None
+
+
+@pytest.mark.parametrize("credit", ["Selon un communiqué", "D'après un communiqué", "D’après un communiqué", "D&rsquo;après un communiqué", "نقلا عن بلاغ", "حسب بلاغ"])
+def test_multilingual_release_attribution_leaves_origin_unresolved(credit):
+    value = _metadata("<meta name='author' content='A Reporter'>", f"<article>{credit}</article>")
+    assert value["attribution"]["article_origin_state"] == "PRESS_RELEASE_ATTRIBUTION_UNRESOLVED"
+    assert value["attribution"]["press_release_attribution"]
+
+
+def test_jsonld_author_does_not_override_wire_or_release_origin():
+    head = """<script type="application/ld+json">{"@type":"NewsArticle","headline":"Report","author":{"name":"A Reporter"}}</script>"""
+    for credit, expected in [("(ومع: 01 شتنبر 2026)", "WIRE_REPUBLICATION"), ("Selon un communiqué", "PRESS_RELEASE_ATTRIBUTION_UNRESOLVED")]:
+        value = _metadata(head, f"<article>{credit}</article>")
+        assert value["attribution"]["author_byline"] == "A Reporter"
+        assert value["attribution"]["article_origin_state"] == expected
 
 
 def test_metadata_is_available_even_without_article_body_and_missing_title_is_explicit() -> None:

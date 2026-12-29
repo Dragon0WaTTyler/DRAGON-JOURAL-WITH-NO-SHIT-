@@ -175,6 +175,14 @@ def archive_provider_from_config(config: dict) -> DisabledGitArchiveProvider | G
 
 def acceptance_archive_root(root: Path, configured: Path | None = None) -> Path:
     """Keep local research evidence in shared Git storage, outside a worktree."""
+    from dragon.isolated_acceptance import current_identity, evidence_directory
+    if current_identity(root) is not None:
+        destination = evidence_directory(root)/"research-acceptance"
+        if configured is not None and Path(configured).resolve() != destination.resolve():
+            raise ArchiveError("ISOLATED_ARCHIVE_OVERRIDE_FORBIDDEN", "Use the identity-scoped archive")
+        if os.environ.get("DRAGON_ACCEPTANCE_ARCHIVE_ROOT"):
+            raise ArchiveError("ISOLATED_ARCHIVE_OVERRIDE_FORBIDDEN", "Shared environment archive overrides are forbidden")
+        return destination
     override = configured or os.environ.get("DRAGON_ACCEPTANCE_ARCHIVE_ROOT")
     if override:
         destination = Path(override).expanduser().resolve()
@@ -266,6 +274,10 @@ class LocalAcceptanceArchive:
             "SEP27_EXACT_REPLAY": "NOT_POSSIBLE",
             "historical_replay_requirement": "HISTORICAL_REPLAY_WAIVED_DUE_TO_MISSING_PRIMARY_ARTIFACTS",
         }
+        from dragon.isolated_acceptance import current_identity
+        isolated = current_identity(root)
+        if isolated is not None:
+            self.manifest["isolated_acceptance"] = isolated
         for relative in str(_git(self.root, "ls-files", "--", "config")).splitlines():
             source = self.root / relative
             if source.suffix not in {".yaml", ".yml", ".json"}:
@@ -354,6 +366,12 @@ def discover_acceptance_bundles(destination: Path) -> list[Path]:
 
 def prove_acceptance_archive(root: Path, destination: Path | None = None) -> dict:
     """Exercise the real storage path, without contacting an AI provider."""
+    from dragon.isolated_acceptance import current_identity, revalidate_active
+    revalidate_active(root)
+    if current_identity(root) is not None:
+        destination = acceptance_archive_root(root, destination)
+        if (destination / "provider-free-durability-proof.json").exists():
+            raise ArchiveError("ISOLATED_PROOF_EXISTS", "Preserve the existing proof; use a new identity for changed inputs")
     with tempfile.TemporaryDirectory(prefix="dragon-archive-proof-") as directory:
         source = Path(directory) / "run"
         source.mkdir()
@@ -393,5 +411,34 @@ def prove_acceptance_archive(root: Path, destination: Path | None = None) -> dic
         "discovery": archive.bundle in discover_acceptance_bundles(archive.destination),
         "manifest_sha256": sha256_file(archive.bundle / "manifest.json"),
         "source_git_revision": verified["source_git_revision"]}
+    if "isolated_acceptance" in verified:
+        result["isolated_acceptance"] = verified["isolated_acceptance"]
+    if (archive.destination / "provider-free-durability-proof.json").exists() and "isolated_acceptance" in verified:
+        raise ArchiveError("ISOLATED_PROOF_EXISTS", "Preserve the existing proof; use a new identity for changed inputs")
     atomic_write_json(archive.destination / "provider-free-durability-proof.json", result)
     return result
+
+
+def validate_durability_proof(root: Path, destination: Path) -> dict:
+    """Validate the native archive proof and its exact isolated identity, if active."""
+    from dragon.isolated_acceptance import current_identity
+    from dragon.state import source_revision
+    path = destination / "provider-free-durability-proof.json"
+    proof = json.loads(path.read_text(encoding="utf-8"))
+    bundle = Path(proof["bundle"])
+    if not bundle.resolve().is_relative_to(destination.resolve()):
+        raise ArchiveError("ACCEPTANCE_PROOF_INVALID", "Proof bundle outside the configured archive")
+    proven = verify_acceptance_bundle(bundle)
+    if (proof.get("status") != "PASS" or proof.get("provider_calls") != 0
+            or proof.get("source_removed") is not True or proof.get("discovery") is not True
+            or (proof.get("tamper"), proof.get("overwrite"), proof.get("missing_required")) !=
+            ("ACCEPTANCE_HASH_MISMATCH", "ACCEPTANCE_BUNDLE_EXISTS", "ACCEPTANCE_BUNDLE_INCOMPLETE")
+            or sha256_file(bundle / "manifest.json") != proof.get("manifest_sha256")):
+        raise ArchiveError("ACCEPTANCE_PROOF_INVALID", "Provider-free archival proof is incomplete or changed")
+    if proven["source_git_revision"] != source_revision(root):
+        raise ArchiveError("ACCEPTANCE_PROOF_STALE", "Rerun archival proof for the current implementation commit")
+    isolated = current_identity(root)
+    if isolated is not None and (proven.get("isolated_acceptance") != isolated or proof.get("isolated_acceptance") != isolated):
+        raise ArchiveError("ISOLATED_PROOF_IDENTITY_MISMATCH", "Archive proof belongs to another acceptance identity")
+    return {"path": str(path), "sha256": sha256_file(path), "bundle": str(bundle),
+            "manifest_sha256": proof["manifest_sha256"], "source_git_revision": proven["source_git_revision"]}

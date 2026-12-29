@@ -28,6 +28,9 @@ def current_edition_date(timezone: str, now: datetime | None = None) -> str:
 
 
 def settings(root: Path) -> dict[str, object]:
+    from dragon.isolated_acceptance import current_identity
+    if current_identity(root) is not None:
+        raise ValueError("SCHEDULER_ISOLATED_MANIFEST_FORBIDDEN")
     config = load_local_config(root)
     scheduler = config["scheduler"]
     return {

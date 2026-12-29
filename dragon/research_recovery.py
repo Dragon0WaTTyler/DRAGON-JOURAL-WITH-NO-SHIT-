@@ -10,56 +10,108 @@ from dragon.source_coverage import desk_recovery_context, need_source_family_pol
 from dragon.authority_routing import authority_artifact_preferences
 from dragon.evidence_policy import candidate_evidence_policy
 from dragon.editorial_functions import validated_function_names
+from dragon.hard_lane_scope import candidate_scope
 
 
 DEFAULT_RECOVERY_POLICY = {"max_attempts_per_need": 1}
 
 
-def _current_process_discovery_context(packet: dict, selected: list[tuple[dict, dict]]) -> str | None:
-    """Derive bounded current-process query context from existing packet facts.
+def _current_process_discovery_context(
+    packet: dict,
+    selected: list[tuple[dict, dict]],
+    target_function: str,
+    event_ids: dict[str, str] | None = None,
+) -> dict:
+    """Select one provenance-bound planning hint for exactly one hard function.
 
-    This is a retrieval hint only.  It is never copied into an event skeleton
-    or evidence role.  An explicit packet value wins; otherwise selected
-    candidate titles/facts are used only when they contain a recognizable
-    active-process marker.
+    Only an existing function-specific provider match or a versioned, validated
+    editorial-function assignment can make a selected candidate eligible.
+    Provider candidate matches remain retrieval hints; they do not validate
+    evidence or close a target.
     """
-    explicit = packet.get("current_process_context")
-    if explicit:
-        return " ".join(str(explicit).split())[:160]
-    markers = (
-        "election", "electoral", "vote", "poll", "campaign", "scrutin",
-        "انتخاب", "اقتراع", "التصويت", "الانتخابات", "حملة",
-        "procurement", "tender", "marché", "صفقة",
-    )
-    snippets: list[str] = []
-    for _section, candidate in selected:
-        text = " ".join(str(candidate.get(key) or "") for key in ("title", "facts", "claims"))
-        if text and any(marker in text.casefold() for marker in markers):
-            title = str(candidate.get("title") or "").strip()
-            if title:
-                snippets.append(title)
-    if not snippets:
-        return None
-    normalized = " ".join(" ".join(snippets).split())
-    # Selected headlines can contain an entire article title and unrelated
-    # nouns.  Keep only a compact, reusable process hint for discovery so the
-    # bounded class queries remain discriminative.  This is still query
-    # context only; it never becomes an observed event fact.
-    if len(normalized) > 96:
-        lowered = normalized.casefold()
-        compact: list[str] = []
-        if any(marker in lowered for marker in ("election", "electoral", "vote", "poll", "scrutin", "انتخاب", "اقتراع", "التصويت", "الانتخابات", "حملة")):
-            compact.extend(("election", "electoral process"))
-        if any(marker in lowered for marker in ("procurement", "tender", "marché", "صفقة")):
-            compact.append("public procurement")
-        if any(marker in lowered for marker in ("budget", "tax", "financial", "ميزانية", "ضريبة", "مالية")):
-            compact.append("public finance")
-        years = re.findall(r"\b20\d{2}\b", normalized)
-        if years:
-            compact.append(years[0])
-        if compact:
-            return " ".join(dict.fromkeys(compact))[:160]
-    return normalized[:160]
+    target_function = str(target_function or "").upper()
+    target_id = f"HARD:{target_function}"
+    event_ids = event_ids or {}
+    explicit_context = packet.get("current_process_context")
+    matches: dict[str, dict] = {}
+    for result in packet.get("hard_target_results", []):
+        if result.get("target_id") != target_id or result.get("status") != "CANDIDATES_PRODUCED":
+            continue
+        for match in result.get("candidate_matches", []):
+            candidate_id = str(match.get("candidate_id") or "")
+            rationale = " ".join(str(match.get("semantic_match_rationale") or "").split())
+            current_rationale = " ".join(str(match.get("current_event_rationale") or "").split())
+            if candidate_id and rationale and current_rationale:
+                matches[candidate_id] = {
+                    "reason": f"{rationale} Current-event basis: {current_rationale}",
+                    "source_ids": [str(value) for value in match.get("exact_artifact_source_ids", []) if value],
+                }
+
+    considered = []
+    for section, candidate in selected:
+        candidate_id = str(candidate.get("id") or "")
+        functions = validated_function_names(candidate)
+        match = matches.get(candidate_id)
+        rationale = match.get("reason") if match else None
+        if not rationale and target_function in functions:
+            record = next((item for item in candidate.get("editorial_functions", [])
+                           if item.get("function") == target_function and item.get("status") == "VALIDATED"), {})
+            rationale = " ".join(str(record.get("reason") or "Validated editorial-function assignment").split())
+        source_ids = list((match or {}).get("source_ids") or candidate.get("primary_evidence_source_ids") or [])
+        scope = candidate_scope(candidate, packet, source_ids) if rationale else {
+            "status": "UNRESOLVED", "countries": [], "source": "NO_FUNCTION_COMPATIBLE_CANDIDATE",
+        }
+        considered.append({
+            "candidate_id": candidate_id or None,
+            "originating_desk": str(section.get("section_id") or "") or None,
+            "event_id": candidate.get("event_id") or event_ids.get(f"{section.get('section_id')}:{candidate_id}"),
+            "compatibility_result": "COMPATIBLE" if rationale else "REJECTED",
+            "compatibility_reason": rationale or "NO_FUNCTION_SPECIFIC_CANDIDATE_MATCH",
+            "candidate_scope": scope,
+        })
+        if not rationale:
+            continue
+        title = " ".join(str(candidate.get("title") or "").split())
+        if not title:
+            continue
+        context = {
+            "text": title[:160],
+            "candidate_id": candidate_id,
+            "event_id": candidate.get("event_id") or event_ids.get(f"{section.get('section_id')}:{candidate_id}"),
+            "originating_desk": str(section.get("section_id") or ""),
+            "target_function": target_function,
+            "compatibility_result": "COMPATIBLE",
+            "compatibility_reason": rationale,
+            "provenance": "SELECTED_CANDIDATE_FUNCTION_MATCH",
+            "planning_only": True,
+            "candidate_scope": scope,
+            "matched_source_ids": source_ids,
+        }
+        return {
+            "context": context,
+            "decision": {
+                "target_function": target_function,
+                "candidates_considered": considered,
+                "compatibility_result": "COMPATIBLE",
+                "compatibility_reason": rationale,
+                "chosen_context": context,
+                "fallback": None,
+                "unprovenanced_packet_context_ignored": bool(explicit_context),
+            },
+        }
+
+    return {
+        "context": None,
+        "decision": {
+            "target_function": target_function,
+            "candidates_considered": considered,
+            "compatibility_result": "NO_COMPATIBLE_CANDIDATE",
+            "compatibility_reason": "NO_SELECTED_CANDIDATE_MATCHES_TARGET_FUNCTION",
+            "chosen_context": None,
+            "fallback": "UNANCHORED_FUNCTION_DISCOVERY",
+            "unprovenanced_packet_context_ignored": bool(explicit_context),
+        },
+    }
 
 
 def _breadth_acquisition_plan(need: dict, packet: dict, intelligence: dict) -> dict:
@@ -318,7 +370,6 @@ def build_recovery_plan(
     active_sections = {section["section_id"] for section, _candidate in selected}
     distinct_events = set(selected_events)
     function_coverage = _function_coverage(selected_events)
-    current_process_context = _current_process_discovery_context(packet, selected)
     for rule in readiness.get("coverage_rules", []):
         if rule.get("id") == "accountability_and_service":
             rule_events = function_coverage["ACCOUNTABILITY"] | function_coverage["SERVICE"]
@@ -359,6 +410,9 @@ def build_recovery_plan(
                 if any(route_source_family(route) == family for route in candidate_routes):
                     candidate_families.append(family)
             authority_preferences = authority_artifact_preferences(target_function)
+            context_selection = _current_process_discovery_context(
+                packet, selected, target_function or "", events,
+            ) if target_function in {"ACCOUNTABILITY", "SERVICE"} else {"context": None, "decision": {}}
             needs.append({
                 "need_id": need_id,
                 "kind": f"NEED_{rule['id'].upper()}",
@@ -373,7 +427,8 @@ def build_recovery_plan(
                 "query_context": {
                     "research_date": packet.get("edition_date"),
                     "desk": eligible_sections,
-                    "current_process_context": current_process_context,
+                    "current_process_context": context_selection["context"],
+                    "current_process_context_decision": context_selection["decision"],
                 },
                 "search_constraints": {
                     "must_be_distinct_event": True,

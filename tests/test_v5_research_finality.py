@@ -117,6 +117,26 @@ def test_validated_event_consumes_existing_gates(case):
     assert record["combined_event_coverage"]["count"] == 1
 
 
+def test_duplicate_unvalidated_function_cannot_supply_validated_functions_evidence(case):
+    add_validated_event(case)
+    candidate = case["packet"]["sections"][0]["candidates"][0]
+    function = next(item for item in candidate["editorial_functions"] if item["function"] == "ACCOUNTABILITY")
+    duplicate = deepcopy(function)
+    duplicate.update(status="UNVALIDATED", evidence_source_ids=[])
+    function["evidence_source_ids"] = ["missing-source"]
+    candidate["editorial_functions"].append(duplicate)
+    assert finality(case)["lanes"]["ACCOUNTABILITY"]["state"] != "VALIDATED_EVENT"
+
+
+def test_candidate_function_cannot_borrow_another_events_sources(case):
+    add_validated_event(case)
+    add_validated_event(case, "SERVICE")
+    candidate = case["packet"]["sections"][0]["candidates"][0]
+    for function in candidate["editorial_functions"]:
+        function["evidence_source_ids"] = ["p-SERVICE"]
+    assert finality(case)["lanes"]["ACCOUNTABILITY"]["state"] != "VALIDATED_EVENT"
+
+
 def test_explicit_no_result_and_complete_native_ladders_close_negatively(case):
     record = finality(case)
     assert all(lane["state"] == "VERIFIED_NO_QUALIFYING_EVENT" for lane in record["lanes"].values())

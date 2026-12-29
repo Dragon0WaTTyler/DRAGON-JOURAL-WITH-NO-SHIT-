@@ -131,6 +131,58 @@ def test_prepared_payload_or_schema_mutation_blocks_client():
             runner=lambda *_args, **_kwargs: pytest.fail("changed schema reached client"))
 
 
+@pytest.mark.parametrize("field", ["payload_text", "prompt_text", "schema_text"])
+def test_each_prepared_component_tamper_fails_closed(field):
+    value = payload()
+    prepared = adapter.prepare_codex_request("research", value)
+    prepared[field] += " "
+    with pytest.raises(RuntimeError, match="PREFLIGHT_FAILED"):
+        adapter.validate_prepared_request(prepared, "research", value)
+
+
+def test_equivalent_json_whitespace_round_trip_keeps_canonical_request():
+    value = payload()
+    alternate = json.loads(json.dumps(value, ensure_ascii=True, indent=4))
+    prepared = adapter.prepare_codex_request("research", value)
+    adapter.validate_prepared_request(prepared, "research", alternate)
+
+
+def test_repeated_gate_validates_actual_armed_continuity(tmp_path, monkeypatch):
+    from dragon import provider_research_acceptance as boundary
+    provider = LocalCommandEditorialProvider(COMMAND, capture_directory=tmp_path)
+    continuity = deepcopy(payload()["continuity"])
+    continuity.update({"schema_version": 1, "before_date": DATE,
+                       "source_change_monitoring": {"status": "NO_CHANGES"}})
+    armed = provider.prepare_research_request(DATE, continuity)
+    original = (tmp_path / "research.prepared-request.json").read_bytes()
+    def fake_docker(command, **kwargs):
+        if command[1] == "ps":
+            return subprocess.CompletedProcess(command, 0, stdout="fixture\n")
+        return subprocess.CompletedProcess(command, 0, stdout=json.dumps([{
+            "Id": "fixture", "Name": "/searxng", "State": {"Running": True}}]))
+    monkeypatch.setattr(boundary.subprocess, "run", fake_docker)
+    monkeypatch.setattr(boundary, "searxng_search_adapter_from_config", lambda *_: type("Adapter", (), {
+        "base_url": "http://127.0.0.1:8088", "maximum_results": 8,
+        "execute": lambda *_: [{"result_type": "LEAD"}]})())
+    monkeypatch.setattr(LocalCommandEditorialProvider, "healthcheck", lambda *_: {"status": "PASS"})
+    result = boundary.audit_live_provider_gates(ROOT, provider, DATE, continuity)
+    assert result["status"] == "PASS"
+    assert result["provider_payload"]["payload_sha256"] == armed["payload_preflight"]["payload_sha256"]
+    assert (tmp_path / "research.prepared-request.json").read_bytes() == original
+
+
+def test_preconsumption_provider_environment_rejects_invalid_baseline_schema(monkeypatch):
+    from dragon.acceptance_window import validate_provider_environment
+    original = adapter._schema
+    def invalid(operation):
+        schema = original(operation)
+        schema["properties"]["hard_target_results"]["items"]["allOf"] = [{"type": "object"}]
+        return schema
+    monkeypatch.setattr(adapter, "_schema", invalid)
+    with pytest.raises(ProviderError, match="PREFLIGHT_FAILED"):
+        validate_provider_environment(ROOT, {"provider_timeout_seconds": 600, "edition_date": DATE})
+
+
 def test_real_protocol_subprocess_preserves_preflight_bytes_and_one_call_guard(tmp_path, monkeypatch):
     raw = serialized_json(response()) + "\n"
     response_path = tmp_path / "fixture-response.json"

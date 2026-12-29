@@ -115,6 +115,9 @@ publication:
   archive_status_is_independent: true
   delivery_status_is_independent: true
 providers:
+  # Offline only. prepared-local consumes a supplied artwork receipt; never calls a provider.
+  artwork:
+    type: none
   epubcheck:
     type: w3c-cli
     enabled: true

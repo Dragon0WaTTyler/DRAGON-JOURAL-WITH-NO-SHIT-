@@ -19,10 +19,24 @@ def main() -> int:
     parser.add_argument(
         "--automation-file",
         type=Path,
-        required=True,
+        required=False,
         help="Local Codex automation.toml record to verify without changing it.",
     )
+    parser.add_argument("--isolated-manifest", type=Path, help="Explicit commit-bound isolated identity; cannot be combined with --automation-file.")
     args = parser.parse_args()
+    if args.isolated_manifest is not None:
+        if args.automation_file is not None:
+            parser.error("isolated identity uses its pinned production record; --automation-file substitution forbidden")
+        from dragon.isolated_acceptance import audit_live_isolated_readiness
+        try:
+            result = audit_live_isolated_readiness(ROOT, args.isolated_manifest)
+        except (ValueError, OSError) as exc:
+            result = {"status": "NOT_READY_FOR_FINAL_LIVE_AUTHORIZATION", "allows_new_trial": False,
+                      "issues": [getattr(exc, "code", str(exc))]}
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0 if result["status"] == READY else 1
+    if args.automation_file is None:
+        parser.error("--automation-file or --isolated-manifest is required")
     try:
         automation = tomllib.loads(args.automation_file.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as exc:

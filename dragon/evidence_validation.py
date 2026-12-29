@@ -13,6 +13,7 @@ from typing import Iterable
 from urllib.parse import urlsplit
 
 from dragon.source_intelligence import normalize_url
+from dragon.claim_support import resolve_claim_support
 
 
 VALIDATION_STATES = (
@@ -117,6 +118,11 @@ def validate_exact_page(raw: dict, action: dict) -> dict:
     if (not text or len(text) < 40 or not content_hash) and not fixture_verified:
         return {"state": "EXTRACTION_FAILED", "progression": progression, "reason": "EXTRACTION_METADATA_INSUFFICIENT", "canonical_url": canonical_url}
     progression.append("EXTRACTED")
+    fields = raw.get("structured_fields") if isinstance(raw.get("structured_fields"), dict) else {}
+    pdf_integrity = fields.get("pdf_extraction_integrity") if isinstance(fields.get("pdf_extraction_integrity"), dict) else {}
+    if pdf_integrity and pdf_integrity.get("state") != "CONSISTENT":
+        return {"state": "EXTRACTION_FAILED", "progression": progression,
+                "reason": "PDF_NUMERIC_EXTRACTION_UNRESOLVED", "canonical_url": canonical_url}
     source_class = str(raw.get("source_class") or raw.get("source_type") or "unknown").casefold()
     role = _role(source_class)
     if role == "UNKNOWN":
@@ -150,6 +156,13 @@ def validate_exact_page(raw: dict, action: dict) -> dict:
         return {"state": "WRONG_EVENT", "progression": progression, "reason": "EVENT_CONTEXT_MISSING", "canonical_url": canonical_url, "role": role, "relation": relation}
     if expected_terms and not (expected_terms & page_terms) and not is_new_event_search and not fixture_verified:
         return {"state": "WRONG_EVENT", "progression": progression, "reason": "EVENT_TERMS_NOT_PRESENT", "canonical_url": canonical_url, "role": role, "relation": relation}
+    requested_claim = raw.get("requested_claim") or action.get("requested_claim") or {}
+    if requested_claim.get("text") and not fixture_verified:
+        support = resolve_claim_support({**raw, "requested_claim": requested_claim})
+        if support.get("support_type") != "DIRECT_SUPPORT":
+            return {"state": "CONTEXT_ONLY", "progression": progression,
+                    "reason": "REQUESTED_CLAIM_SUPPORT_UNRESOLVED", "canonical_url": canonical_url,
+                    "role": role, "relation": "CONTEXT_ONLY", "claim_support": support}
     progression.extend(["RELEVANCE_CONFIRMED", "POTENTIAL_EVIDENCE"])
     directness = str(raw.get("directness") or "DIRECT_STATEMENT").upper()
     if directness not in DIRECTNESS:

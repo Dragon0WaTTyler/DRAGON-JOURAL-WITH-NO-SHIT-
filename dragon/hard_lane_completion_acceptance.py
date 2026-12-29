@@ -12,6 +12,24 @@ from dragon.research_finality import digest
 from dragon.state import atomic_write_json, sha256_file
 
 
+def _preserved_dispatch_v1(action: dict) -> dict:
+    """Compare old dispatches with only explicit, absent optional-null defaults.
+
+    Non-null claims and scope decisions are dispatch inputs and remain exact.
+    No query, source/route lineage, date, action identity or budget is ignored.
+    The two excluded fields retain their existing audit-only/post-response role.
+    """
+    result = deepcopy({k: v for k, v in action.items()
+                       if k not in {"required_protocol", "actual_information_gain"}})
+    for key in ("search_date_window", "requested_claim", "current_process_context_decision", "current_process_context_scope"):
+        result.setdefault(key, None)
+    context = result.get("event_context")
+    if isinstance(context, dict):
+        for key in ("current_process_context_decision", "current_process_context_scope"):
+            context.setdefault(key, None)
+    return result
+
+
 def audit_completion_inputs(inputs: dict) -> dict:
     historical = evaluate(inputs)
     lanes = tuple(historical["finality"]["required_lanes"])
@@ -22,11 +40,8 @@ def audit_completion_inputs(inputs: dict) -> dict:
                                              general_opportunity_executed=previous_general)
         availability = []
         for a in schedule["actions"]:
-            # The explicit new policy marker and post-response yield are not
-            # dispatch material. Every other original field must match.
-            dispatch = lambda item: {k: v for k, v in item.items() if k not in {"required_protocol", "actual_information_gain"}}
             old = recorded.get(a["action_id"])
-            available = old is not None and dispatch(a) == dispatch(old)
+            available = old is not None and _preserved_dispatch_v1(a) == _preserved_dispatch_v1(old)
             availability.append({"action_id": a["action_id"], "lane": a.get("target_editorial_function"),
                 "response_state": "EXACT_PRESERVED_RESPONSE_AVAILABLE" if available else "NO_EXACT_PRESERVED_RESPONSE"})
         return {"schedule": schedule, "response_availability": availability,

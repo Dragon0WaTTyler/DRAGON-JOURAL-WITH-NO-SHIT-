@@ -49,19 +49,22 @@ def prepare_retrieval(bundle: Path, receipt_path: Path, *, root: Path) -> dict:
         raise ValueError("raw packet hash differs")
     if previous["normalized_packet"] != current["normalized_packet"]:
         raise ValueError("fixed normalized upstream packet changed")
-    before = deepcopy(previous["scheduler_allocation"])
-    after = deepcopy(current["scheduler_allocation"])
-    # The only permitted initial action change is the missing temporal frame.
-    for schedule in (before, after):
-        for action in schedule["actions"]:
-            action.get("event_context", {}).pop("research_date", None)
-        for record in schedule["deferred_actions"]:
-            if isinstance(record.get("action"), dict):
-                record["action"].get("event_context", {}).pop("research_date", None)
-    # Telemetry may contain copies of actions; identity and exact route are
-    # checked separately, while allocation counts and full inputs are archived.
-    if before["actions"] != after["actions"]:
-        raise ValueError("initial selected actions differ beyond temporal metadata")
+    # A new provider-free derivative comparison must actually reconstruct the
+    # current semantic action contract. Never relabel an older comparison or
+    # discard its missing claim/scope fields to make execution eligible.
+    recorded_version = previous.get("action_contract_version", 1)
+    if recorded_version != current["action_contract_version"]:
+        raise ValueError(
+            f"comparison action contract version is stale ({recorded_version} != "
+            f"{current['action_contract_version']}); generate a fresh provider-free contract comparison"
+        )
+    if receipt.get("action_contract_version", 1) != recorded_version:
+        raise ValueError("comparison receipt action contract version differs")
+    # Version 2 contains the temporal frame as well as the source-specific
+    # claim and scope inputs. Compare the entire allocation, including deferred
+    # actions and fairness/budget telemetry, with no semantic normalization.
+    if previous["scheduler_allocation"] != current["scheduler_allocation"]:
+        raise ValueError("initial allocation differs from current action contract")
     for relative, digest in manifest["configuration_hashes"].items():
         if sha256_file(root / relative) != digest:
             raise ValueError("frozen configuration differs: " + relative)
@@ -70,6 +73,7 @@ def prepare_retrieval(bundle: Path, receipt_path: Path, *, root: Path) -> dict:
         "comparison_receipt_sha256": sha256_file(receipt_path),
         "comparison_artifact_sha256": sha256_file(receipt_path.parent / "comparison.json"),
         "selected_action_ids_match": True, "deterministic_replays": 2,
+        "action_contract_version": current["action_contract_version"],
         "documented_changes": ["Exact candidate jobs now retain edition_date as event_context.research_date.",
             "Shared execution ceiling protects all selected actions from dynamic follow-ups.",
             "Unchanged provider-no-result needs enter the existing bounded recovery epoch."],

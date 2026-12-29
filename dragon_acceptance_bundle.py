@@ -1,6 +1,7 @@
 """Prove, discover, verify, or replay local acceptance archives without AI calls."""
 
 import argparse
+from contextlib import ExitStack
 import json
 from pathlib import Path
 
@@ -15,8 +16,21 @@ def main():
     parser.add_argument("operation", choices=("prove", "discover", "verify", "replay", "compare-contract"))
     parser.add_argument("--bundle", type=Path)
     parser.add_argument("--archive-root", type=Path)
+    parser.add_argument("--isolated-manifest", type=Path)
     args = parser.parse_args()
     root = Path(__file__).resolve().parent
+    with ExitStack() as stack:
+        try:
+            if args.isolated_manifest is not None:
+                from dragon.isolated_acceptance import isolated_context
+                stack.enter_context(isolated_context(root, args.isolated_manifest))
+            return _execute(args, root)
+        except Exception as exc:
+            print(json.dumps({"status": "FAIL", "code": getattr(exc, "code", type(exc).__name__), "detail": str(exc)}, ensure_ascii=False))
+            return 1
+
+
+def _execute(args, root):
     try:
         destination = acceptance_archive_root(root, args.archive_root)
         if args.operation == "prove":
@@ -25,7 +39,7 @@ def main():
             result = {"bundles": [str(path) for path in discover_acceptance_bundles(destination)]}
         else:
             if args.bundle is None:
-                parser.error("--bundle is required for verify/replay/compare-contract")
+                raise ValueError("--bundle is required for verify/replay/compare-contract")
             if args.operation == "verify":
                 manifest = verify_acceptance_bundle(args.bundle)
                 result = {"status": "PASS", "run_id": manifest["run_id"], "artifacts": len(manifest["artifacts"]),

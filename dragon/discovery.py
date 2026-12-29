@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from copy import deepcopy
 from datetime import datetime, timezone
+from html import unescape
 from html.parser import HTMLParser
 import hashlib
 from ipaddress import ip_address
@@ -13,7 +15,7 @@ import socket
 import time
 import re
 from typing import Callable
-from urllib.parse import quote, urljoin, urlparse, urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urljoin, urlparse, urlsplit, urlunsplit
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from xml.etree import ElementTree
@@ -185,19 +187,37 @@ def _article_attribution(html: bytes) -> dict:
                 return match.group(1).strip()
         return None
     author = meta("author", "article:author")
-    body = re.sub(r"<[^>]+>", " ", text)
+    body = unescape(re.sub(r"<[^>]+>", " ", text))
     lowered = body.casefold()
-    wire = next((name for marker, name in (("reuters", "REUTERS"), ("associated press", "AP"), ("agence france-presse", "AFP"), ("afp", "AFP")) if marker in lowered), None)
-    partner = next((marker for marker in ("in partnership with", "partner content", "republished from", "courtesy of") if marker in lowered), None)
+    wire_patterns = (
+        (r"\breuters\b|رويترز", "REUTERS"),
+        (r"\bassociated press\b|أسوشيتد برس", "AP"),
+        (r"\bagence france[- ]presse\b|\bafp\b|فرانس برس", "AFP"),
+        (r"\bmaghreb arabe presse\b|وكالة المغرب العربي للأنباء|\(\s*ومع(?=\s*[:،)\-])", "MAP"),
+    )
+    wire = next((name for pattern, name in wire_patterns if re.search(pattern, lowered)), None)
+    if not wire and re.search(r"(?<!\w)MAP(?!\w)", body):
+        wire = "MAP"
+    partner = next((marker for marker in (
+        "in partnership with", "partner content", "republished from", "courtesy of",
+        "repris de", "republié par", "republié de", "إعادة نشر",
+    ) if marker in lowered), None)
+    release_attribution = next((marker for marker in (
+        "d'après un communiqué", "d’après un communiqué", "selon un communiqué",
+        "نقلا عن بلاغ", "نقلاً عن بلاغ", "حسب بلاغ",
+    ) if marker in lowered), None)
     if wire:
         state = "WIRE_REPUBLICATION"
     elif partner:
         state = "PARTNER_REPUBLICATION"
+    elif release_attribution:
+        state = "PRESS_RELEASE_ATTRIBUTION_UNRESOLVED"
     elif author:
         state = "ORIGINAL_UNKNOWN"
     else:
         state = "SYNDICATION_UNRESOLVED"
-    return {"author_byline": author, "wire_credit": wire, "partner_credit": partner, "article_origin_state": state}
+    return {"author_byline": author, "wire_credit": wire, "partner_credit": partner,
+            "press_release_attribution": release_attribution, "article_origin_state": state}
 
 
 class _ArticleMetadataParser(HTMLParser):
@@ -271,9 +291,14 @@ class _AnchorLinkParser(HTMLParser):
         self._parts: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        # Some institutional download buttons expose a literal document URL
+        # rather than an anchor. Parse only this data shape; never execute JS.
+        values = {str(key).casefold(): value for key, value in attrs}
+        document = re.fullmatch(r"\s*open_doc\(\s*(['\"])(https://[^'\"\s]+\.pdf)\1\s*\);?\s*", str(values.get("onclick") or ""), re.I)
+        if document and len(self.links) < self.maximum:
+            self.links.append({"url": document.group(2), "text": "", "discovery_method": "LITERAL_DOCUMENT_TARGET"})
         if tag.casefold() != "a" or self._href is not None:
             return
-        values = {str(key).casefold(): value for key, value in attrs}
         href = str(values.get("href") or "").strip()
         if not href:
             return
@@ -300,8 +325,8 @@ class _AnchorLinkParser(HTMLParser):
         self._parts = []
 
 
-def _extract_html_anchor_links(html: bytes, *, base_url: str, maximum: int = 200) -> list[dict[str, str]]:
-    parser = _AnchorLinkParser(base_url=base_url, maximum=maximum)
+def _extract_html_anchor_links(html: bytes, *, base_url: str, maximum: int | None = None) -> list[dict[str, str]]:
+    parser = _AnchorLinkParser(base_url=base_url, maximum=maximum if maximum is not None else len(html))
     parser.feed(html.decode("utf-8", errors="replace"))
     seen: set[str] = set()
     links: list[dict[str, str]] = []
@@ -311,6 +336,30 @@ def _extract_html_anchor_links(html: bytes, *, base_url: str, maximum: int = 200
             continue
         seen.add(url)
         links.append(item)
+    # Bind dates only within a single-target item, never from a whole listing.
+    from lxml import html as lxml_html
+    from dragon.institutional_navigation import _possible_date
+    tree = lxml_html.fromstring(html.decode("utf-8", errors="replace"))
+    by_url = {item["url"]: item for item in links}
+    for anchor in tree.xpath("//a[@href]"):
+        url = urljoin(base_url, anchor.get("href"))
+        if url not in by_url:
+            continue
+        for parent in list(anchor.iterancestors())[:3]:
+            dates = parent.xpath("./time | ./*[contains(concat(' ', normalize-space(@class), ' '), ' date ')]")
+            targets = {urljoin(base_url, a.get("href")) for a in parent.xpath(".//a[@href]")}
+            if len(dates) == 1 and targets == {url}:
+                literal = dates[0].get("datetime") or " ".join(dates[0].text_content().split())
+                parsed = _possible_date(literal)
+                if parsed and len(parsed) == 10:
+                    by_url[url].update(listing_date={"raw": literal, "normalized": parsed,
+                        "kind": "LISTING_ITEM_DATE", "source": "SINGLE_TARGET_ITEM_DATE"})
+                break
+    from dragon.publication_navigation import publication_link_candidates
+    assessments = {c["url"]: c for c in publication_link_candidates(html, parent_url=base_url)}
+    for item in links:
+        if item["url"] in assessments:
+            item["publication_link"] = assessments[item["url"]]
     return links
 
 def _jsonld_nodes(value: object) -> list[dict]:
@@ -373,7 +422,60 @@ def _normalized_article_date(value: object) -> tuple[str | None, str | None, str
         normalized = datetime.fromisoformat(raw.replace("Z", "+00:00")).isoformat()
         return raw, normalized, "TIMESTAMP"
     except ValueError:
+        months = {name: index for index, name in enumerate(
+            ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"), 1)}
+        months.update({"fevrier": 2, "aout": 8, "decembre": 12})
+        match = re.fullmatch(r"(\d{1,2})\s+([a-zà-ÿ]+)\s+(\d{4})", raw.casefold())
+        if match and match[2] in months:
+            try:
+                return raw, datetime(int(match[3]), months[match[2]], int(match[1])).date().isoformat(), "DATE"
+            except ValueError:
+                pass
         return raw, None, "UNPARSEABLE"
+
+
+def _visible_publication_header(text: str, title: str) -> dict | None:
+    """Only a standalone date immediately following the exact article title.
+
+    Never scan arbitrary body dates (decisions, historical context, deadlines)
+    or use crawl time. Keep the precise extracted-text locator for inspection.
+    """
+    lines = [(index, line.strip()) for index, line in enumerate(text.splitlines(), 1) if line.strip()]
+    if len(lines) < 2 or not title or lines[0][1].casefold() != title.strip().casefold():
+        return None
+    raw, normalized, precision = _normalized_article_date(lines[1][1])
+    if normalized:
+        return {"raw": raw, "normalized": normalized, "source": "EXTRACTED_PUBLICATION_HEADER",
+                "kind": "PUBLICATION", "precision": precision, "locator": {"extracted_text_line": lines[1][0]}}
+    return None
+
+
+def normalize_source_metadata(raw: dict) -> dict:
+    """Preserve typed dates; enrich only an explicit article publication header."""
+    value = deepcopy(raw)
+    metadata = value.setdefault("article_metadata", {})
+    if not isinstance(metadata, dict):
+        metadata = value["article_metadata"] = {}
+    publication = value.get("publication_date") or metadata.get("publication_date") or value.get("published_at")
+    if not isinstance(publication, dict):
+        original, normalized, precision = _normalized_article_date(publication)
+        publication = {"raw": original, "normalized": normalized, "precision": precision,
+                       "kind": "PUBLICATION", "source": "RAW_FETCH_FIELD"}
+    else:
+        publication = deepcopy(publication)
+        if publication.get("raw") and not publication.get("normalized") and publication.get("precision") != "CONFLICT":
+            _, publication["normalized"], publication["precision"] = _normalized_article_date(publication["raw"])
+    header = _visible_publication_header(str(value.get("text") or value.get("extracted_text") or ""), str(value.get("title") or metadata.get("title") or ""))
+    modified_only = publication.get("kind") == "MODIFIED" or publication.get("source") in {"MODIFIED_DATE_ONLY", "MODIFIED", "LAST_MODIFIED"}
+    if header and not modified_only and publication.get("precision") != "CONFLICT":
+        if publication.get("normalized") and publication["normalized"][:10] != header["normalized"][:10]:
+            publication = {**publication, "normalized": None, "precision": "CONFLICT", "conflicting_header": header}
+        elif not publication.get("raw"):
+            publication = header
+    value["publication_date"] = publication
+    metadata["publication_date"] = deepcopy(publication)
+    value["published_at"] = publication.get("normalized") if not modified_only else None
+    return value
 
 
 def extract_article_metadata(
@@ -383,6 +485,7 @@ def extract_article_metadata(
     trafilatura_title: object = None,
     trafilatura_date: object = None,
     trafilatura_author: object = None,
+    extracted_text: str = "",
 ) -> dict:
     """Extract deterministic article metadata independently from body text.
 
@@ -395,6 +498,21 @@ def extract_article_metadata(
     articles = _jsonld_article_nodes(parser.jsonld)
     article = next((item for item in articles if item.get("headline") or item.get("datePublished") or item.get("publisher")), {})
     meta = parser.meta
+    webpage_dates = []
+    for payload in parser.jsonld:
+        try:
+            nodes = _jsonld_nodes(json.loads(payload))
+        except (ValueError, TypeError):
+            continue
+        for node in nodes:
+            types = node.get("@type", [])
+            types = [types] if isinstance(types, str) else types
+            identity = node.get("url") or node.get("@id")
+            if (isinstance(types, list) and "WebPage" in types and isinstance(identity, str)
+                    and identity.split("#", 1)[0] == canonical_url.split("#", 1)[0]
+                    and isinstance(node.get("datePublished"), str) and node["datePublished"]):
+                webpage_dates.append(node["datePublished"])
+    webpage_date = webpage_dates[0] if len(set(webpage_dates)) == 1 else None
     title, title_source = None, "TITLE_UNRESOLVED"
     title_candidates = (
         (_first_nonempty(article.get("headline")), "JSON_LD_HEADLINE"),
@@ -410,6 +528,7 @@ def extract_article_metadata(
             break
     published_candidates = (
         (_first_nonempty(article.get("datePublished")), "JSON_LD_DATE_PUBLISHED", "PUBLICATION"),
+        (_first_nonempty(webpage_date), "JSON_LD_SELF_IDENTIFIED_WEBPAGE_DATE_PUBLISHED", "PUBLICATION"),
         (_first_nonempty(meta.get("article:published_time"), meta.get("published-time"), meta.get("publishdate"), meta.get("publication_date"), meta.get("date"), meta.get("cxenseparse:publishtime")), "META_PUBLICATION_DATE", "PUBLICATION"),
         (_first_nonempty(parser.times[0] if parser.times else None), "HTML_TIME", "PUBLICATION"),
         (_first_nonempty(trafilatura_date), "TRAFILATURA_DATE", "PUBLICATION"),
@@ -421,6 +540,10 @@ def extract_article_metadata(
         if raw_date:
             date_source, date_kind = source, kind
             break
+    publication_days = {normalized[:10] for candidate, _, kind in published_candidates
+                        if kind == "PUBLICATION" and (normalized := _normalized_article_date(candidate)[1])}
+    if len(publication_days) > 1:
+        normalized_date, precision = None, "CONFLICT"
     publisher = _named_jsonld(article.get("publisher"))
     publisher_source = "JSON_LD_PUBLISHER" if publisher else None
     if not publisher:
@@ -431,10 +554,15 @@ def extract_article_metadata(
     attribution = _article_attribution(html)
     if author and not attribution.get("author_byline"):
         attribution["author_byline"] = author
+        # JSON-LD and the body extractor can supply a byline even when the
+        # HTML meta tag is absent. This is still an unresolved origin, not a
+        # determination of independent reporting.
+        if attribution.get("article_origin_state") == "SYNDICATION_UNRESOLVED":
+            attribution["article_origin_state"] = "ORIGINAL_UNKNOWN"
     attribution["author_source"] = author_source
     article_types = sorted({str(item) for node in articles for item in (node.get("@type") if isinstance(node.get("@type"), list) else [node.get("@type")]) if item})
     publisher_state = "PUBLISHER_RESOLVED_ARTICLE_ROLE_PENDING" if publisher else "PUBLISHER_UNRESOLVED"
-    return {
+    result = {
         "metadata_extraction_status": "ARTICLE_METADATA_RESOLVED" if title or raw_date or publisher else "ARTICLE_METADATA_INSUFFICIENT",
         "title": title,
         "title_state": "TITLE_RESOLVED" if title else "TITLE_UNRESOLVED",
@@ -450,6 +578,7 @@ def extract_article_metadata(
             "jsonld_headline": _first_nonempty(article.get("headline")),
         },
     }
+    return normalize_source_metadata({"article_metadata": result, "title": title, "text": extracted_text})["article_metadata"]
 
 
 def _published_at(value: object) -> tuple[str | None, list[str]]:
@@ -591,6 +720,44 @@ def provider_prompt_context(registry: dict) -> dict:
     }
 
 
+def _rss_destination(link: str, endpoint: str) -> tuple[str, str] | None:
+    """Recover only a single complete encoded anchor in a same-origin root path.
+
+    No GUID/title guessing, repeated decoding, external targets or forgiving
+    HTML repairs. The RSS link field itself must contain the exact destination.
+    """
+    from dragon.publication_navigation import exact_public_url
+    if not link:
+        return None
+    try:
+        if re.search(r"[\s\\\x00-\x1f\x7f]", link) or re.search(r"%(?![0-9a-fA-F]{2})", link):
+            return None
+        outer = urlsplit(link)
+        if (outer.scheme and not outer.netloc) or link.startswith("#"):
+            return None
+        decoded = unquote(outer.path, errors="strict")
+        if re.search(r"%(?:3c|3e|22|0[0ad])", decoded, re.I):
+            return None
+        if "<" not in decoded and ">" not in decoded:
+            url = urljoin(endpoint, link)
+            return (url, "RSS_LINK") if exact_public_url(url) else None
+        if (outer.scheme != "https" or outer.netloc != urlsplit(endpoint).netloc
+                or outer.query or outer.fragment):
+            return None
+        match = re.fullmatch(r'/<a\s+href="([^"<>]+)"(?:\s+hreflang="[A-Za-z-]+")?\s*>[^<>]*</a>', decoded)
+        if not match:
+            return None
+        href = unescape(match.group(1))
+        if not href.startswith("/") or href.startswith("//") or re.search(r"[\s<>\"'\\]", unquote(href)):
+            return None
+        url = urljoin(endpoint, href)
+        if not exact_public_url(url) or urlsplit(url).fragment or urlsplit(url).netloc != outer.netloc:
+            return None
+        return url, "ENCODED_SINGLE_ANCHOR_HREF"
+    except (ValueError, UnicodeError):
+        return None
+
+
 def discover_rss(xml: bytes, *, provider_id: str, endpoint: str) -> list[dict]:
     try:
         root = ElementTree.fromstring(xml)
@@ -598,21 +765,34 @@ def discover_rss(xml: bytes, *, provider_id: str, endpoint: str) -> list[dict]:
         raise DiscoveryError("DISCOVERY_FEED_INVALID", str(exc)) from exc
     candidates = []
     nodes = list(root.findall(".//item")) + list(root.findall(".//{http://www.w3.org/2005/Atom}entry"))
-    for node in nodes:
+    for position, node in enumerate(nodes):
         title = node.findtext("title") or node.findtext("{http://www.w3.org/2005/Atom}title") or ""
+        link_nodes = list(node.findall("link")) + list(node.findall("{http://www.w3.org/2005/Atom}link"))
+        if len(link_nodes) != 1 or len(link_nodes[0]):
+            continue
         link = node.findtext("link")
         if not link:
             atom_link = node.find("{http://www.w3.org/2005/Atom}link")
             link = atom_link.get("href") if atom_link is not None else None
-        url = urljoin(endpoint, link or "")
-        if urlparse(url).scheme != "https" or not urlparse(url).netloc:
+        destination = _rss_destination(link or "", endpoint)
+        if destination is None:
             continue
+        url, mechanism = destination
         candidate = {
             "provider_id": provider_id,
             "title": title.strip(),
             "discovered_url": url,
             "verification_status": "DISCOVERY_ONLY",
         }
+        if mechanism != "RSS_LINK":
+            candidate["link_provenance"] = {
+                "original_link": link, "mechanism": mechanism, "endpoint": endpoint,
+                "feed_sha256": hashlib.sha256(xml).hexdigest(),
+                "item_position": position, "field": "link",
+            }
+        feed_date = node.findtext("pubDate") or node.findtext("{http://www.w3.org/2005/Atom}published")
+        if feed_date:
+            candidate["publication_date"] = {"raw": feed_date, "kind": "FEED_PUBLICATION", "source": "RSS_PUBDATE_OR_ATOM_PUBLISHED"}
         # RSS/Atom feeds frequently expose the publisher separately from the
         # aggregator wrapper in ``<source url=...>``.  Preserve that hint as
         # discovery metadata only.  It is never treated as the fetched page,
@@ -718,6 +898,7 @@ def fetch_and_extract_html(
         response.body, canonical_url=str(extracted.get("url") or response.url),
         trafilatura_title=extracted.get("title"), trafilatura_date=extracted.get("date"),
         trafilatura_author=extracted.get("author"),
+        extracted_text=text,
     )
     date_info = article_metadata["publication_date"]
     published_at = date_info["normalized"]
@@ -738,7 +919,17 @@ def fetch_and_extract_html(
         (str(item.get("url") or item.get("href") or "").strip() if isinstance(item, dict) else str(item).strip())
         for item in links
     }
-    links.extend(item for item in anchor_links if item["url"] not in seen_links)
+    for item in anchor_links:
+        existing = next((link for link in links if isinstance(link, dict) and (link.get("url") or link.get("href")) == item["url"]), None)
+        if existing is not None:
+            if item.get("publication_link"):
+                existing["publication_link"] = item["publication_link"]
+            if item.get("listing_date"):
+                existing["listing_date"] = item["listing_date"]
+            if len(item.get("text", "")) > len(existing.get("text", "")):
+                existing["text"] = item["text"]
+        elif item["url"] not in seen_links:
+            links.append(item)
     return {
         "canonical_url": str(extracted.get("url") or response.url),
         "discovered_url": url,
@@ -758,6 +949,7 @@ def fetch_and_extract_html(
         "extraction_quality": quality,
         "quality_score": min(1.0, round(len(text) / 1_000, 3)),
         "content_hash": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        "response_body_sha256": hashlib.sha256(response.body).hexdigest(),
         "language": extracted.get("language"),
         "text": text,
         "links": links,

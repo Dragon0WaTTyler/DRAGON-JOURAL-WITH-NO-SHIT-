@@ -14,6 +14,8 @@ from jsonschema import Draft202012Validator
 import yaml
 
 from dragon.discovery import DiscoveryError, FetchResponse, default_transport
+from dragon.pilot_evidence import PilotEvidenceError
+from dragon.pilot_request_ledger import PilotRequestError
 
 
 class ChangeMonitoringError(RuntimeError):
@@ -123,6 +125,8 @@ def monitor_watchlist(
     transport: Transport = default_transport,
     observed_at: str | None = None,
     execute: bool = True,
+    guarded_transport=None,
+    captured_responses: dict | None = None,
 ) -> dict:
     timestamp = observed_at or datetime.now(timezone.utc).isoformat()
     previous_by_id = {
@@ -151,9 +155,25 @@ def monitor_watchlist(
             )
             continue
         try:
-            response = transport(
-                target["url"], target["timeout_seconds"], target["maximum_bytes"]
-            )
+            if target.get("request_policy_required"):
+                if guarded_transport is None or guarded_transport.ledger.request_policy is None or guarded_transport.allow_redirects:
+                    raise ChangeMonitoringError("SOURCE_POLICY_REQUIRED", "Explicit single-hop scoped transport required")
+                if target["url"] not in guarded_transport.ledger.request_policy.seeds:
+                    raise ChangeMonitoringError("EXACT_MONITOR_SEED_REQUIRED", target["url"])
+                guarded_transport.ledger.request_policy.validate_request_parameters(
+                    target["url"], target["timeout_seconds"], target["maximum_bytes"])
+                reference = (captured_responses or {}).get(target["url"])
+                if reference:
+                    receipt, body = guarded_transport.store.verify_capture(reference)
+                    if receipt["requested_url"] != target["url"] or receipt["final_url"] != target["url"] or receipt.get("redirects"):
+                        raise ChangeMonitoringError("MONITOR_CAPTURE_DESTINATION_MISMATCH", target["url"])
+                    if len(body) > target["maximum_bytes"]:
+                        raise ChangeMonitoringError("MONITOR_CAPTURE_TOO_LARGE", target["url"])
+                    response = FetchResponse(target["url"], receipt["status"], receipt["content_type"], body)
+                else:
+                    response = guarded_transport.fetch(target["url"], target["timeout_seconds"], target["maximum_bytes"])[0]
+            else:
+                response = transport(target["url"], target["timeout_seconds"], target["maximum_bytes"])
             if not 200 <= response.status < 300:
                 raise ChangeMonitoringError("CHANGE_FETCH_FAILED", f"HTTP {response.status}")
             expected = target["expected_content_types"]
@@ -180,7 +200,7 @@ def monitor_watchlist(
                     "changed": status == "CHANGED",
                 }
             )
-        except (ChangeMonitoringError, DiscoveryError, OSError) as exc:
+        except (ChangeMonitoringError, DiscoveryError, PilotEvidenceError, PilotRequestError, OSError) as exc:
             code = getattr(exc, "code", "CHANGE_FETCH_FAILED")
             failed = {**common, "status": "FAILED", "content_hash": None, "error_code": code, "error_detail": str(exc)}
             targets.append(failed)

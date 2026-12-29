@@ -17,11 +17,16 @@ import subprocess
 import sys
 import re
 import tempfile
+import time
 from typing import Protocol
 from urllib.parse import urlparse
 
 from dragon.evidence_policy import candidate_evidence_policy
 from dragon.provider_targeting import HARD_TARGET_SECTIONS
+from dragon.provider_process import (
+    DEADLINE_ENV, OPERATION_TIMEOUT_ENV, OUTER_SAFETY_SECONDS, WORK_DIRECTORY_ENV,
+    run_provider_process,
+)
 
 
 class EditorialProvider(Protocol):
@@ -643,22 +648,37 @@ class LocalCommandEditorialProvider:
                 environment["DRAGON_CODEX_PREPARED_REQUEST_SHA256"] = text_hash(encoded)
                 if self.capture_directory is not None:
                     environment["DRAGON_CODEX_CAPTURE_DIRECTORY"] = str(self.capture_directory.resolve())
+        coordinated = any(Path(part).name == "codex_editorial_provider.py" for part in self.command)
+        if coordinated:
+            if prepared_directory is None:
+                prepared_directory = tempfile.TemporaryDirectory(prefix="dragon-provider-prepared-")
+            environment[WORK_DIRECTORY_ENV] = str(Path(prepared_directory.name) / "cli")
+            if self.capture_directory is not None:
+                environment["DRAGON_CODEX_CAPTURE_DIRECTORY"] = str(self.capture_directory.resolve())
+        environment[DEADLINE_ENV] = str(time.monotonic() + self.timeout_seconds)
+        environment[OPERATION_TIMEOUT_ENV] = str(self.timeout_seconds)
         try:
-            result = subprocess.run(
+            result = run_provider_process(
                 [*self.command, "--operation", operation],
                 input=request_text,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
                 env=environment,
-                timeout=self.timeout_seconds,
+                timeout=self.timeout_seconds + (OUTER_SAFETY_SECONDS if coordinated else 0),
+                operation_timeout=self.timeout_seconds,
+                diagnostic_directory=self.capture_directory,
+                diagnostic_prefix=f"{operation}.provider",
+                failure_artifacts=({"response": Path(environment[WORK_DIRECTORY_ENV]) / "response.json"}
+                                   if WORK_DIRECTORY_ENV in environment else None),
             )
         except (OSError, subprocess.SubprocessError) as exc:
-            raise ProviderError("AI_PROVIDER_EXECUTION_FAILED", str(exc)) from exc
+            raise ProviderError("AI_PROVIDER_EXECUTION_FAILED", str(exc),
+                                diagnostics=getattr(exc, "diagnostics", {})) from exc
         finally:
             if prepared_directory is not None:
                 prepared_directory.cleanup()
-        if operation in {"research", "articles"} and result.stdout:
+        if operation in {"research", "articles"} and result.returncode == 0 and result.stdout:
             # Preserve the returned bytes before parsing or normalization,
             # including an invalid response needed to diagnose a failed run.
             raw_path = self.capture_directory / f"{operation}.raw.json" if self.capture_directory else None
@@ -669,7 +689,11 @@ class LocalCommandEditorialProvider:
             # otherwise obscure the actual provider error (for example, an
             # authorization or quota condition) in the incident packet.
             detail = result.stderr.strip()[-2000:] or f"provider exited {result.returncode}"
-            raise ProviderError("AI_PROVIDER_EXECUTION_FAILED", detail)
+            diagnostics = getattr(result, "diagnostics", {})
+            client_error_path = self.capture_directory / f"{operation}.client-error.json" if self.capture_directory else None
+            if client_error_path and client_error_path.is_file():
+                diagnostics = {**diagnostics, "client_failure": json.loads(client_error_path.read_text(encoding="utf-8"))}
+            raise ProviderError("AI_PROVIDER_EXECUTION_FAILED", detail, diagnostics=diagnostics)
         try:
             value = json.loads(result.stdout)
         except json.JSONDecodeError as exc:

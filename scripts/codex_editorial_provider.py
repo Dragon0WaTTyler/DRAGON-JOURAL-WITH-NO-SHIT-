@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from typing import Callable
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
@@ -21,8 +23,88 @@ from dragon.providers import REPAIR_SKIP_REASON_CODES, SECTION_HEADINGS, STORY_T
 from dragon.redaction import redact_text
 from dragon.provider_schema import payload_preflight, schema_preflight, serialized_json, text_hash
 from dragon.state import atomic_write_json
+from dragon.provider_process import (
+    DEADLINE_ENV, OPERATION_TIMEOUT_ENV, WORK_DIRECTORY_ENV,
+    run_provider_process,
+)
 
 Runner = Callable[..., subprocess.CompletedProcess[str]]
+
+
+def _research_mode() -> str:
+    mode = os.environ.get("DRAGON_CODEX_RESEARCH_MODE", "DEFAULT")
+    if mode not in {"DEFAULT", "HOST_CONTROLLED"}:
+        raise RuntimeError("CODEX_RESEARCH_MODE_INVALID")
+    return mode
+
+
+def _require_execution_capability() -> None:
+    if _research_mode() == "HOST_CONTROLLED":
+        # No verified tool-free runtime profile is available for this adapter.
+        # Removing --search or changing a prompt is not tool suppression.
+        raise RuntimeError("HOST_CONTROLLED_TOOL_SUPPRESSION_UNVERIFIED")
+
+
+def _capture_usage(capture, operation, stdout, *, duration, exit_status, diagnostics=None, blocked=False):
+    """Persist only an allowlisted projection of CLI events, never tool content.
+
+    These are CLI-reported counters, not underlying request counts or hard limits.
+    """
+    if not capture:
+        return
+    events, bad, usage_events = [], 0, 0
+    totals = {"input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0}
+    allowed = {"thread.started", "turn.started", "turn.completed", "turn.failed",
+               "item.started", "item.updated", "item.completed", "error"}
+    for line in (stdout or "").splitlines():
+        if not line.strip():
+            continue
+        try:
+            event = json.loads(line)
+            kind = event.get("type") if isinstance(event, dict) else None
+            if kind not in allowed:
+                raise ValueError("unknown event")
+        except (ValueError, TypeError):
+            bad += 1
+            continue
+        safe = {"type": kind}
+        if kind == "turn.completed":
+            usage = event.get("usage")
+            if (isinstance(usage, dict)
+                    and all(type(usage.get(key)) is int and usage[key] >= 0 for key in totals)
+                    and usage["cached_input_tokens"] <= usage["input_tokens"]):
+                safe["usage"] = {key: usage[key] for key in totals}
+                for key in totals:
+                    totals[key] += usage[key]
+                usage_events += 1
+            else:
+                bad += 1
+        events.append(safe)
+    completions = sum(e["type"] == "turn.completed" for e in events)
+    complete = bool(events and events[-1]["type"] == "turn.completed" and exit_status == 0
+                    and not bad and completions == usage_events
+                    and not any(e["type"] in {"turn.failed", "error"} for e in events))
+    summary = {
+        "usage_classification": "MEASURED" if complete else "INCOMPLETE" if events or bad else "UNAVAILABLE",
+        "telemetry_completeness": "CLI_EVENT_STREAM_COMPLETE" if complete else "INCOMPLETE" if events or bad else "UNAVAILABLE",
+        "cli_reported_token_totals": totals if usage_events else None,
+        "logical_completion_events": completions, "invalid_or_unrecognized_events": bad,
+        "underlying_model_requests": "UNKNOWN", "reasoning_token_coverage": "UNVERIFIED",
+        "duration_seconds": duration, "exit_status": exit_status,
+        "local_cancellation": "NOT_INVOKED" if blocked else "NOT_REQUESTED" if exit_status == 0 else "PROCESS_TREE_TERMINATED" if (diagnostics or {}).get("tree_terminated") else "UNVERIFIED",
+        "remote_cancellation": "NOT_ESTABLISHED",
+        "event_projection": "CONTENT_AND_IDENTIFIERS_OMITTED",
+    }
+    directory = Path(capture)
+    directory.mkdir(parents=True, exist_ok=True)
+    # No raw stdout, tool arguments/results, messages or authentication fields.
+    pending = directory / f".{operation}.events.{os.getpid()}.tmp"
+    try:
+        pending.write_text("".join(json.dumps(e, sort_keys=True) + "\n" for e in events), encoding="utf-8")
+        os.replace(pending, directory / f"{operation}.events.jsonl")
+    finally:
+        pending.unlink(missing_ok=True)
+    atomic_write_json(directory / f"{operation}.usage.json", summary)
 
 
 def _binary() -> str:
@@ -34,6 +116,7 @@ def _binary() -> str:
 
 
 def _probe(binary: str, runner: Runner = subprocess.run) -> dict:
+    _require_execution_capability()
     common = {"capture_output": True, "text": True, "encoding": "utf-8", "timeout": 30}
     version = runner([binary, "--version"], **common)
     login = runner([binary, "login", "status"], **common)
@@ -425,6 +508,9 @@ def _prompt(operation: str, payload: dict) -> str:
         "Return only the JSON value required by the output schema."
     )
     if operation == "research":
+        access = ("Use only host-prepared research material. Do not perform external searches or source access. "
+                  "Reproduce only genuine supplied host search records; leave missing work unresolved."
+                  if _research_mode() == "HOST_CONTROLLED" else "Use live web search")
         return f"""You are the research desk for an Arabic daily newspaper. {safety}
 Edition input: {source}
 Fixed sections: {sections}
@@ -455,7 +541,7 @@ Do not call a packet edition-ready unless it satisfies minimum_active_sections a
 listed coverage rule. Continue evidence-led research where support exists; where it does not,
 record honest NO_NEWS decisions rather than manufacturing a story. The local runtime will block
 an undercovered packet before article generation.
-Use live web search and return edition_date unchanged, a deduplicated sources array, and exactly
+{access} and return edition_date unchanged, a deduplicated sources array, and exactly
 one sections entry per fixed section. Every source needs id, exact HTTPS article/document URL,
 publisher, publication_date, accessed_at, source_type (primary, official, independent, or
 secondary), origin (the original institution, newsroom, wire, or domain), claim_supported, nullable DOI, publication_status, full_text_status, methods_read,
@@ -552,6 +638,7 @@ uncertainty, consequences, and next steps; never manufacture text to reach lengt
 
 def prepare_codex_request(operation: str, payload: dict) -> dict:
     """The sole serializer for the schema and prompt handed to Codex exec."""
+    _require_execution_capability()
     schema_text = serialized_json(_schema(operation))
     payload_text = serialized_json(payload)
     prompt_text = _prompt(operation, json.loads(payload_text))
@@ -581,9 +668,15 @@ def _run_codex(
     payload: dict,
     *,
     binary: str,
-    runner: Runner = subprocess.run,
+    runner: Runner = run_provider_process,
     prepared: dict | None = None,
 ) -> dict | list:
+    capture = os.environ.get("DRAGON_CODEX_CAPTURE_DIRECTORY")
+    try:
+        _require_execution_capability()
+    except RuntimeError:
+        _capture_usage(capture, operation, "", duration=0.0, exit_status=None, blocked=True)
+        raise
     prepared_path = os.environ.get("DRAGON_CODEX_PREPARED_REQUEST_PATH")
     if prepared is None and prepared_path:
         encoded = Path(prepared_path).read_text(encoding="utf-8")
@@ -593,7 +686,12 @@ def _run_codex(
     if prepared is None:
         prepared = prepare_codex_request(operation, payload)
     validate_prepared_request(prepared, operation, payload)
-    with tempfile.TemporaryDirectory(prefix="dragon-codex-editorial-") as directory:
+    shared_directory = os.environ.get(WORK_DIRECTORY_ENV)
+    if shared_directory:
+        Path(shared_directory).mkdir(parents=True, exist_ok=True)
+    directory_context = (nullcontext(shared_directory) if shared_directory else
+                         tempfile.TemporaryDirectory(prefix="dragon-codex-editorial-"))
+    with directory_context as directory:
         temporary = Path(directory)
         schema_path = temporary / "schema.json"
         output_path = temporary / "response.json"
@@ -602,7 +700,7 @@ def _run_codex(
             raise RuntimeError("PROVIDER_SCHEMA_PREFLIGHT_FAILED: outgoing schema file changed")
         command = [
             binary, "--search", "--ask-for-approval", "never", "exec", "-",
-            "--ephemeral", "--skip-git-repo-check", "--ignore-rules",
+            "--ephemeral", "--skip-git-repo-check", "--ignore-rules", "--json",
             "--ignore-user-config",
             "--sandbox", "read-only", "--output-schema", str(schema_path),
             "--output-last-message", str(output_path), "--color", "never",
@@ -618,15 +716,36 @@ def _run_codex(
                 "payload_sha256": prepared["payload_preflight"]["payload_sha256"],
                 "prompt_sha256": prepared["prompt_sha256"], "command": command,
             })
-        result = runner(
-            command,
-            input=prepared["prompt_text"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            cwd=temporary,
-            timeout=int(os.environ.get("DRAGON_CODEX_TIMEOUT_SECONDS", "7200")),
-        )
+        timeout = float(os.environ.get("DRAGON_CODEX_TIMEOUT_SECONDS", "7200"))
+        if os.environ.get(DEADLINE_ENV):
+            timeout = max(0.0, float(os.environ[DEADLINE_ENV]) - time.monotonic())
+        lifecycle_options = {}
+        if runner is run_provider_process:
+            lifecycle_options = {"diagnostic_directory": Path(capture) if capture else None,
+                                 "diagnostic_prefix": f"{operation}.client",
+                                 "operation_timeout": float(os.environ.get(OPERATION_TIMEOUT_ENV, timeout)),
+                                 "failure_artifacts": {"response": output_path}}
+        started = time.monotonic()
+        try:
+            result = runner(command, input=prepared["prompt_text"], capture_output=True,
+                            text=True, encoding="utf-8", cwd=temporary, timeout=timeout,
+                            **lifecycle_options)
+        except (OSError, subprocess.SubprocessError) as exc:
+            output = getattr(exc, "stdout", "") or ""
+            if isinstance(output, bytes):
+                output = output.decode("utf-8", errors="replace")
+            _capture_usage(capture, operation, output, duration=time.monotonic() - started,
+                           exit_status=(getattr(exc, "diagnostics", {}) or {}).get("exit_status"),
+                           diagnostics=getattr(exc, "diagnostics", {}))
+            if capture:
+                atomic_write_json(Path(capture) / f"{operation}.client-error.json", {
+                    "status": "FAILED", "classification": "PROVIDER_CLIENT_EXECUTION_FAILED",
+                    "cause": getattr(exc, "code", "PROVIDER_PROCESS_TIMEOUT" if isinstance(exc, subprocess.TimeoutExpired) else "PROVIDER_PROCESS_EXECUTION_FAILED"),
+                    "detail": redact_text(str(exc)), "diagnostics": getattr(exc, "diagnostics", {}),
+                })
+            raise
+        _capture_usage(capture, operation, result.stdout, duration=time.monotonic() - started,
+                       exit_status=result.returncode, diagnostics=getattr(result, "diagnostics", {}))
         if result.returncode:
             diagnostic = redact_text(result.stderr.strip())[-4000:]
             suffix = f": {diagnostic}" if diagnostic else ""
@@ -634,6 +753,7 @@ def _run_codex(
                 atomic_write_json(Path(capture) / f"{operation}.client-error.json", {
                     "status": "FAILED", "returncode": result.returncode,
                     "detail": redact_text(result.stderr.strip()), "stdout": redact_text(result.stdout),
+                    "diagnostics": getattr(result, "diagnostics", {}),
                     "classification": "PROVIDER_REQUEST_SCHEMA_REJECTED_PRE_MODEL"
                     if "invalid_json_schema" in result.stderr else "PROVIDER_CLIENT_EXECUTION_FAILED",
                 })

@@ -39,7 +39,7 @@ ROUTE_FIELDS = {
 VALID_ROUTE_TYPES = {
     "NEWS_LISTING", "PRESS_RELEASES", "PUBLICATIONS", "REPORTS", "DECISIONS",
     "NOTICES", "SERVICE_PORTAL", "CONSULTATIONS", "PROCUREMENT_RESULTS",
-    "AUDIT_PUBLICATIONS", "COURT_DECISIONS", "REGULATORY_ACTIONS", "OTHER_PUBLIC_INDEX",
+    "AUDIT_PUBLICATIONS", "COURT_DECISIONS", "REGULATORY_ACTIONS", "OTHER_PUBLIC_INDEX", "RSS_FEED",
 }
 VALID_ROUTE_STATUS = {"VERIFIED_WORKING", "VERIFIED_DISCOVERY_ONLY", "TRANSIENT_FAILURE", "STALE", "CURRENTLY_UNUSABLE", "UNKNOWN"}
 VALID_SOURCE_FAMILIES = {
@@ -348,8 +348,10 @@ def load_source_coverage(path: Path, expected_sections: set[str]) -> dict:
         raise SourceCoverageError("SOURCE_COVERAGE_ROUTE_REGISTRY_INVALID")
     route_ids: set[str] = set()
     for route in routes:
-        if not isinstance(route, dict) or set(route) != ROUTE_FIELDS:
+        if not isinstance(route, dict) or set(route) - {"request_policy_required"} != ROUTE_FIELDS:
             raise SourceCoverageError("SOURCE_COVERAGE_ROUTE_FIELDS_INVALID")
+        if "request_policy_required" in route and route["request_policy_required"] is not True:
+            raise SourceCoverageError("SOURCE_COVERAGE_ROUTE_POLICY_INVALID")
         route_id = route.get("route_id")
         if not isinstance(route_id, str) or not route_id or route_id in route_ids:
             raise SourceCoverageError("SOURCE_COVERAGE_ROUTE_ID_INVALID")
@@ -404,6 +406,7 @@ def desk_recovery_context(coverage: dict, section_id: str, *, capability: str | 
                 "url": variant.get("route_url") if variant else item["url"],
                 "origin": item["origin"], "role": item["role"], "enabled": item["enabled"],
                 "authority_class": item["authority_class"],
+                "independent_reporting_capable": item["independent_reporting_capable"],
                 "source_family": item.get("source_family", _default_source_family(item)),
                 "authority_scope": item.get("authority_scope", "unspecified"),
                 "publisher": item.get("publisher", item.get("name")),
@@ -431,6 +434,7 @@ def desk_recovery_context(coverage: dict, section_id: str, *, capability: str | 
                 "route_status": variant.get("status", "UNKNOWN") if variant else "UNKNOWN",
                 "verification_provenance": variant.get("verification_provenance") if variant else "SOURCE_MAP_CANONICAL_DOMAIN_ONLY",
                 "last_verified": variant.get("last_verified") if variant else None,
+                **({"request_policy_required": True} if (variant or {}).get("request_policy_required") else {}),
             })
     return {
         "coverage_status": desk["coverage_status"],

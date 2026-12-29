@@ -40,6 +40,8 @@ def _automation_issues(
     rrule = str(automation.get("rrule", ""))
     prompt = str(automation.get("prompt", ""))
     issues: list[str] = []
+    if automation.get("mode") == "ISOLATED_RESEARCH_ACCEPTANCE" or "isolated_acceptance" in automation:
+        issues.append("SCHEDULER_ISOLATED_MANIFEST_FORBIDDEN")
     if automation.get("id") != "dragon-v5-daily-newspaper":
         issues.append("SCHEDULER_ID_INVALID")
     if automation.get("kind") != "cron" or automation.get("name") != scheduler.get("task_name"):
@@ -105,12 +107,26 @@ def evaluate_final_live_readiness(
     config: Mapping[str, Any],
     *,
     automation: Mapping[str, Any] | None,
+    isolated_manifest: Path | None = None,
 ) -> dict[str, Any]:
     """Return the pre-live state; never treats post-trial evidence as a prerequisite."""
     root = root.resolve()
     scheduler = _as_mapping(config.get("scheduler"))
     issues = _configuration_issues(config)
-    issues.extend(_automation_issues(root, scheduler, automation))
+    scheduler_root = root
+    if isolated_manifest is not None:
+        from dragon.isolated_acceptance import validate_manifest, IsolatedAcceptanceError
+        import tomllib
+        try:
+            if automation is not None:
+                raise IsolatedAcceptanceError("ISOLATED_AUTOMATION_SUBSTITUTION", "An in-memory record cannot authorize isolated acceptance")
+            identity = validate_manifest(root, isolated_manifest)
+            production = identity["production_automation"]
+            scheduler_root = Path(production["cwds"][0])
+            automation = tomllib.loads(Path(production["file"]).read_text(encoding="utf-8"))
+        except (ValueError, OSError) as exc:
+            issues.append(getattr(exc, "code", "ISOLATED_MANIFEST_INVALID"))
+    issues.extend(_automation_issues(scheduler_root, scheduler, automation))
     fingerprint = runtime_fingerprint(root)
     provider_proven, trials = _provider_trial_evidence(root, fingerprint)
 
@@ -136,7 +152,7 @@ def evaluate_final_live_readiness(
         "pre_live_checks": {
             "configuration": "PASS" if not _configuration_issues(config) else "FAIL",
             "paused_local_scheduler": "PASS"
-            if not _automation_issues(root, scheduler, automation)
+            if not _automation_issues(scheduler_root, scheduler, automation)
             else "FAIL",
             "no_current_trial_requiring_review": "PASS"
             if status not in {REVIEW_REQUIRED, PROMOTION_REQUIRED}
@@ -153,7 +169,7 @@ def evaluate_final_live_readiness(
 
 
 def audit_final_live_readiness(
-    root: Path, *, automation: Mapping[str, Any] | None
+    root: Path, *, automation: Mapping[str, Any] | None, isolated_manifest: Path | None = None
 ) -> dict[str, Any]:
     """Load repository configuration and evaluate the separate pre-live gate."""
-    return evaluate_final_live_readiness(root, load_local_config(root), automation=automation)
+    return evaluate_final_live_readiness(root, load_local_config(root), automation=automation, isolated_manifest=isolated_manifest)

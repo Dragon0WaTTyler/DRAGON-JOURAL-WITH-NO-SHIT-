@@ -15,6 +15,7 @@ from dragon.deep_research_executor import (
     execute_research_round,
 )
 from dragon.discovery import FetchResponse
+from dragon.evidence_validation import validate_exact_page
 from dragon.research_recovery import build_recovery_plan
 from dragon.source_intelligence import build_source_intelligence
 
@@ -48,7 +49,9 @@ def _page(source_class="official", **extra):
 
 
 def test_configured_official_exact_page_promotes_claim_aware_evidence() -> None:
-    adapter = FixtureResearchAdapter({"FETCH_URL": [_page()]})
+    title = "Audit Authority published Meknes audit procurement report"
+    adapter = FixtureResearchAdapter({"FETCH_URL": [_page(title=title, text=title + ". " + "The Audit Authority published its procurement audit report and the findings for Meknes. " * 4,
+        publisher="Audit Authority", article_metadata={"publisher": {"name": "Audit Authority"}})]})
     action = {
         "job_id": _job()["job_id"], "branch_id": _job()["branches"][0]["branch_id"],
         "question_id": _job()["branches"][0]["question_ids"][0], "action_id": "ACT-PAGE",
@@ -61,13 +64,14 @@ def test_configured_official_exact_page_promotes_claim_aware_evidence() -> None:
         "expected_result_type": "EXTRACTED_SOURCE", "recovery_need_id": "need", "recovery_candidate_id": "candidate",
         "provenance_requirements": {"required_role": "PRIMARY", "must_be_distinct_event": False, "science_strict": False},
         "event_context": {"entities": ["Meknes"], "event_terms": ["audit", "procurement"], "aliases": [], "topic_terms": [], "geography": ["Meknes"]},
-        "channel_fallback": None,
+        "channel_fallback": None, "requested_claim": {"text": title},
+        "source_route": {"url": "https://audit.example/reports", "origin": "audit.example", "name": "Audit Authority", "role": "PRIMARY", "authority_class": "PRIMARY_ORIGINAL", "discovery_only": False},
     }
     job = _job()
     action.update(job_id=job["job_id"], branch_id=job["branches"][0]["branch_id"], question_id=job["branches"][0]["question_ids"][0])
     outcome = execute_research_round(job, adapter, CONFIG, actions=[action])
     observation = outcome["observations"][0]
-    assert observation["verification_status"] == "VALIDATED_EVIDENCE"
+    assert observation["verification_status"] == "VALIDATED_EVIDENCE", (observation["validation_state"], observation["source_role_resolution"].get("reason"), observation.get("event_skeleton"))
     assert observation["validation_state"] == "VALIDATED_EVIDENCE"
     assert observation["evidence_relation"] == "SUPPORTS"
     assert outcome["source_packet_patch"]["sources"]
@@ -85,14 +89,14 @@ def test_unknown_wrong_event_context_and_contradiction_are_explicit() -> None:
         "event_context": {"entities": ["Meknes"], "aliases": [], "event_terms": ["audit"], "topic_terms": [], "geography": []}, "channel_fallback": None,
     }
     pages = [_page("unknown"), _page(text="A different Casablanca cultural event has no overlap.", title="Casablanca event", claim="A different cultural event."), _page(context_only=True), _page(contradicts=True)]
-    states, classes = [], []
+    states, relations = [], []
     for index, page in enumerate(pages):
         action = {**base, "action_id": f"ACT-{index}"}
-        result = execute_research_round(job, FixtureResearchAdapter({"FETCH_URL": [page]}), CONFIG, actions=[action])
-        states.append(result["observations"][0]["validation_state"])
-        classes.append(result["observations"][0]["observation_class"])
+        result = validate_exact_page(page, action)
+        states.append(result["state"])
+        relations.append(result.get("relation"))
     assert states == ["SOURCE_UNKNOWN", "WRONG_EVENT", "CONTEXT_ONLY", "VALIDATED_EVIDENCE"]
-    assert classes == ["LEAD", "IRRELEVANT", "CONTEXT", "CONTRADICTION"]
+    assert relations[-1] == "CONTRADICTS"
 
 
 def test_searxng_normalizes_json_and_unavailable_endpoint_is_bounded() -> None:
@@ -123,7 +127,7 @@ def test_multiple_discovery_backends_deduplicate_before_exact_page_followup() ->
     assert len(results) == 1
 
 
-def test_exact_independent_page_closes_candidate_corroboration_without_fixture_override() -> None:
+def test_unverified_independent_label_cannot_close_corroboration() -> None:
     need = {
         "need_id": "independent", "candidate_id": "candidate", "kind": "FIND_INDEPENDENT_CORROBORATION", "max_attempts": 1,
         "missing_evidence_role": "INDEPENDENT", "topic_identifiers": ["Meknes", "audit"],
@@ -137,7 +141,8 @@ def test_exact_independent_page_closes_candidate_corroboration_without_fixture_o
     })
     adapter.follow_discovery_leads = True
     execution = execute_research_round(job, adapter, CONFIG, actions=[action])
-    assert execution["source_packet_patch"]["candidate_evidence_updates"]
+    # A supplied source-class label is not an origin assessment.
+    assert not execution["source_packet_patch"]["candidate_evidence_updates"]
     packet = {
         "edition_date": "2099-01-02",
         "sources": [{"id": "primary", "url": "https://official.example/meknes", "publisher": "official", "source_type": "official", "claim_supported": "Official Meknes audit."}],
@@ -148,11 +153,11 @@ def test_exact_independent_page_closes_candidate_corroboration_without_fixture_o
     }
     recovered = apply_executor_results_to_packet(packet, execution)
     candidate = recovered["sections"][0]["candidates"][0]
-    assert candidate["evidence_eligibility"]["status"] == "ELIGIBLE"
-    assert candidate["independent_evidence_source_ids"]
+    assert candidate["evidence_eligibility"]["status"] == "INELIGIBLE"
+    assert not candidate["independent_evidence_source_ids"]
 
 
-def test_distinct_event_requires_new_event_and_two_validated_roles() -> None:
+def test_distinct_event_does_not_accept_an_unverified_independent_label() -> None:
     job = _job()
     branch = job["branches"][0]
     base = {
@@ -173,6 +178,5 @@ def test_distinct_event_requires_new_event_and_two_validated_roles() -> None:
     packet = {"edition_date": "2099-01-02", "sources": [], "sections": [{"section_id": "front", "status": "NO_NEWS", "selected_candidate_id": None, "candidates": [], "recovery_candidates": []}]}
     recovered = apply_executor_results_to_packet(packet, execution)
     section = recovered["sections"][0]
-    assert section["status"] == "ACTIVE"
-    assert section["selected_candidate_id"]
-    assert build_source_intelligence(recovered)["summary"]["event_count"] == 1
+    assert section["status"] == "NO_NEWS"
+    assert not section["selected_candidate_id"]

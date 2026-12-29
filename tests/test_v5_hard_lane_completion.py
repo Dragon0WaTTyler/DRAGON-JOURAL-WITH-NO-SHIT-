@@ -23,6 +23,29 @@ from dragon.research_finality import build_research_finality
 ROOT = Path(__file__).resolve().parents[1]
 LANES = ("ACCOUNTABILITY", "SERVICE")
 
+
+def test_preserved_dispatch_optional_null_defaults_do_not_change_historical_input():
+    from dragon.hard_lane_completion_acceptance import _preserved_dispatch_v1
+    old = {"action_id": "recorded", "query": "exact query", "event_context": {"research_date": DATE}}
+    before = deepcopy(old)
+    current = deepcopy(old)
+    current.update(search_date_window=None, requested_claim=None, current_process_context_decision=None, current_process_context_scope=None)
+    current["event_context"].update(current_process_context_decision=None, current_process_context_scope=None)
+    current.update(required_protocol=True, actual_information_gain="NO_NEW_INFORMATION")
+    assert _preserved_dispatch_v1(old) == _preserved_dispatch_v1(current)
+    assert old == before
+
+
+@pytest.mark.parametrize("field", ["search_date_window", "query", "target", "action_id", "source_route", "provider_source_role",
+    "requested_claim", "current_process_context_scope", "current_process_context_decision", "budget", "event_context"])
+def test_preserved_dispatch_rejects_semantic_lineage_temporal_and_budget_changes(field):
+    from dragon.hard_lane_completion_acceptance import _preserved_dispatch_v1
+    old = {"action_id": "recorded", "query": "exact query", "event_context": {"research_date": DATE}}
+    changed = deepcopy(old)
+    changed[field] = {"research_date": "2026-09-04"} if field == "event_context" else "different"
+    assert _preserved_dispatch_v1(old) != _preserved_dispatch_v1(changed)
+
+
 @pytest.fixture(autouse=True)
 def forbid_live(monkeypatch):
     def forbidden(*args, **kwargs):

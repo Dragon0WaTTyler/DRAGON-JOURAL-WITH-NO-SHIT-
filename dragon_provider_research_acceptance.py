@@ -38,12 +38,27 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--date", required=True)
     parser.add_argument("--technical-validation", action="store_true")
+    parser.add_argument("--isolated-manifest", type=Path, help="Required commit-bound identity for acceptance from a linked worktree.")
+    parser.add_argument("--attempt-authorization", type=Path, help="Single-use owner authorization with start and hard expiration.")
     parser.add_argument("--archive-root", type=Path, help="Durable acceptance storage outside this worktree; default shared Git directory or DRAGON_ACCEPTANCE_ARCHIVE_ROOT.")
     parser.add_argument("--authorize-provider-research", action="store_true", help="Required: permits one research() call only; never article generation.")
     args = parser.parse_args()
     if not args.authorize_provider_research:
         return _error("PROVIDER_RESEARCH_AUTHORIZATION_REQUIRED", "pass --authorize-provider-research to permit one research() call")
     root = Path(__file__).resolve().parent
+    if args.attempt_authorization is not None:
+        import os
+        from dragon.acceptance_window import TOKEN_ENV, supervise_attempt
+        if args.isolated_manifest is None or args.technical_validation or args.archive_root is not None:
+            return _error("ISOLATED_EXECUTION_OVERRIDE_FORBIDDEN", "Owner windows require the bound isolated manifest and archive without technical overrides")
+        if not os.environ.get(TOKEN_ENV):
+            try:
+                result = supervise_attempt(root, args.isolated_manifest, args.attempt_authorization,
+                    edition_date=args.date, provider_authorized=args.authorize_provider_research)
+                print(result.stdout, end="")
+                return result.returncode
+            except Exception as exc:
+                return _error(getattr(exc, "code", "ACCEPTANCE_EXECUTION_FAILED"), str(exc))
     config = load_local_config(root)
     provider = editorial_provider_from_config(config, require_proven=False)
     if not isinstance(provider, LocalCommandEditorialProvider):
@@ -57,6 +72,8 @@ def main() -> int:
             technical_validation=args.technical_validation,
             require_durable_archive=True,
             durable_archive_root=args.archive_root,
+            isolated_manifest=args.isolated_manifest,
+            attempt_authorization=args.attempt_authorization,
         )
     except (ResearchAcceptanceError, ValueError) as exc:
         return _error(getattr(exc, "code", "INVALID_ARGUMENT"), str(exc))

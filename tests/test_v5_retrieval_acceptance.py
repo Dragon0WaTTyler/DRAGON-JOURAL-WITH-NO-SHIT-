@@ -16,14 +16,15 @@ from dragon.providers import LocalCommandEditorialProvider
 from dragon.research_acceptance import ProviderFreeAcceptanceProvider
 from dragon.retrieval_acceptance import prepare_retrieval, seed_run, run_research_stages, RecordingResearchAdapter, replay_retrieval, evidence_decisions, review_retrieval
 from dragon.archive import LocalAcceptanceArchive
-from dragon.state import atomic_write_json
+from dragon.contract_replay import preserve_contract_comparison
+from dragon.state import atomic_write_json, sha256_file
 from dragon.institutional_navigation import extract_document_references
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture
-def replay(monkeypatch):
+def replay(monkeypatch, tmp_path):
     common = Path(subprocess.check_output(["git", "rev-parse", "--git-common-dir"], cwd=ROOT, text=True).strip()).resolve()
     archive = common / "dragon/research-acceptance"
     parent = archive / "provider-research-acceptance-f1bd0998-d792-4d28-851c-b1c60bfa1f99"
@@ -34,7 +35,11 @@ def replay(monkeypatch):
     monkeypatch.setattr(LocalCommandEditorialProvider, "_invoke", forbidden)
     monkeypatch.setattr(socket.socket, "connect", forbidden)
     monkeypatch.setattr(socket.socket, "connect_ex", forbidden)
-    return prepare_retrieval(parent, receipts[0], root=ROOT)
+    # The old sealed comparison lacks the later source-specific claim/scope
+    # contract. Reconstruct a new hash-bound derivative with the authoritative
+    # provider-free workflow; retain the original inputs and fixed ID assertions.
+    receipt = preserve_contract_comparison(parent, code_root=ROOT, destination=tmp_path / "comparison")
+    return prepare_retrieval(parent, Path(receipt["receipt"]), root=ROOT)
 
 
 def test_fixed_initial_plan_preserves_exact_pair_and_original_date(replay):
@@ -48,6 +53,71 @@ def test_fixed_initial_plan_preserves_exact_pair_and_original_date(replay):
     assert {a["provider_source_role"] for a in pair} == {"PRIMARY", "INDEPENDENT"}
     assert all(a["target"] == a["provider_supplied_url"] for a in pair)
     assert not any(a.get("provider_candidate_id") == "investigations:inv-rotork" for a in replay["materialized_actions"])
+    assert replay["retrieval_preflight"]["action_contract_version"] == 2
+    sources = {s["id"]: s for s in replay["normalized_packet"]["sources"]}
+    for action in pair:
+        claim = action["requested_claim"]
+        assert claim["text"] == sources[claim["source_id"]]["claim_supported"]
+        assert claim["candidate_id"] == action["provider_candidate_id"]
+        assert claim["provenance"] == "PROVIDER_REQUESTED_UNVERIFIED"
+
+
+def _comparison_parent(replay):
+    common = Path(subprocess.check_output(["git", "rev-parse", "--git-common-dir"], cwd=ROOT, text=True).strip()).resolve()
+    archive = common / "dragon/research-acceptance"
+    return archive, archive / replay["input_run_id"]
+
+
+def _reseal_test_comparison(receipt_path, comparison, *, version=2):
+    """Mutate only a disposable fixture; a valid envelope must not hide drift."""
+    atomic_write_json(receipt_path.parent / "comparison.json", comparison)
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    receipt["action_contract_version"] = version
+    receipt["artifacts"]["comparison.json"] = sha256_file(receipt_path.parent / "comparison.json")
+    atomic_write_json(receipt_path, receipt)
+    receipt_path.with_name("receipt.sha256").write_text(sha256_file(receipt_path) + "\n", encoding="ascii")
+
+
+def test_legacy_comparison_requires_fresh_derivative_without_mutating_original(replay):
+    archive, parent = _comparison_parent(replay)
+    original = next((archive / "contract-comparisons").glob("*ed732755*/receipt.json"))
+    before = {p.name: sha256_file(p) for p in original.parent.iterdir() if p.is_file()}
+    with pytest.raises(ValueError, match="action contract version is stale"):
+        prepare_retrieval(parent, original, root=ROOT)
+    assert before == {p.name: sha256_file(p) for p in original.parent.iterdir() if p.is_file()}
+
+
+def test_relabelling_legacy_comparison_cannot_authorize_missing_claims_or_scope(replay, tmp_path):
+    archive, parent = _comparison_parent(replay)
+    original = next((archive / "contract-comparisons").glob("*ed732755*/receipt.json"))
+    shutil.copytree(original.parent, tmp_path / "relabelled")
+    receipt = tmp_path / "relabelled/receipt.json"
+    comparison = json.loads((receipt.parent / "comparison.json").read_text(encoding="utf-8"))
+    comparison["action_contract_version"] = 2
+    _reseal_test_comparison(receipt, comparison)
+    with pytest.raises(ValueError, match="initial allocation differs"):
+        prepare_retrieval(parent, receipt, root=ROOT)
+
+
+@pytest.mark.parametrize("field", ["action_id", "target", "query", "source_route", "provider_candidate_id",
+    "provider_source_role", "requested_claim", "event_context", "current_process_context_scope", "budget", "deferred_actions"])
+def test_resealed_current_comparison_rejects_dispatch_and_allocation_drift(replay, tmp_path, field):
+    _, parent = _comparison_parent(replay)
+    receipt = next((tmp_path / "comparison").glob("*/receipt.json"))
+    comparison = json.loads((receipt.parent / "comparison.json").read_text(encoding="utf-8"))
+    schedule = comparison["scheduler_allocation"]
+    action = schedule["actions"][0]
+    if field == "deferred_actions":
+        schedule["deferred_actions"] = []
+    elif field == "requested_claim":
+        action[field]["text"] = "A different source claim"
+    elif field == "event_context":
+        action[field]["research_date"] = "2026-09-04"
+    else:
+        action[field] = {"changed": True} if isinstance(action.get(field), dict) else "changed"
+    _reseal_test_comparison(receipt, comparison)
+    with pytest.raises(ValueError, match="initial allocation differs"):
+        prepare_retrieval(parent, receipt, root=ROOT)
 
 
 def test_global_execution_cap_blocks_dynamic_actions_without_losing_selected(replay):
