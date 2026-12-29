@@ -30,6 +30,9 @@ def attempt(isolated, monkeypatch):
         def now(cls, tz=None):
             return now.astimezone(tz) if tz is not None else now.replace(tzinfo=None)
     monkeypatch.setattr(environment, "datetime", Clock)
+    # Receipt creation and freshness evaluation share the owner-window clock.
+    monkeypatch.setattr("tests.test_v5_isolated_acceptance.datetime", Clock)
+    monkeypatch.setattr("dragon.dynamic_browser.datetime", Clock)
     with isolated_context(root, manifest):
         synthetic_browser_receipt(root)
         prove_acceptance_archive(root, acceptance_archive_root(root))
