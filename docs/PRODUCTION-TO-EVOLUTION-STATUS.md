@@ -65,7 +65,7 @@ or activate production. See [the record](CLOUD-SOURCE-RECONCILIATION-2026-12-12.
 
 ## Historical update: Core roadmap resumed, 2026-12-13
 
-Persistent-state migration is **PAUSED**. Existing historical packages and
+At that date, persistent-state migration was **PAUSED**. Historical packages and
 encrypted archives remain local: no deletion, upload, decryption or transfer.
 The development baseline recorded at that time was visual stabilization commit
 `4818adb075c5c1cad0020728e27d90fd4518c496`; its Arabic typography and PDF
@@ -75,8 +75,9 @@ pagination work supersede the next-milestone paragraph above. Preserve the
 Phase 8 now includes the [offline Cover Director artwork handoff](COVER-SKILL-INTEGRATION.md):
 complete v1.1.0 instructions and supported concept feed a preparation request;
 an opt-in receipt-bound local PNG feeds the existing canonical cover compositor.
-The default fallback remains, and no provider execution backend is enabled.
-Synthetic fixtures validate both paths and HTML/PDF/EPUB cover identity.
+The recorded fallback remained in use, with no provider execution backend enabled
+at that time. Synthetic fixtures validate both paths and HTML/PDF/EPUB cover
+identity.
 
 The next real-cover acceptance milestone still requires separately authorized artwork execution and
 human review of the complete skill checklist on an approved real editorial

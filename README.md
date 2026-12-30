@@ -80,7 +80,7 @@ baseline and do not establish unattended production acceptance.
 | System | Status | What exists now | What still remains |
 | --- | --- | --- | --- |
 | Core architecture | DESIGN LOCKED / IMPLEMENTED | V5 contract, ordered stage graph, local CLI | Whole-product production acceptance |
-| One-trigger orchestration | TESTED OFFLINE | Scheduler contract, watchdog, one daily owner | Existing Codex automation is PAUSED; activation/trial gate |
+| One-trigger orchestration | TESTED OFFLINE | Scheduler contract, watchdog, one daily owner | Last documented local Codex automation was PAUSED; verify live state separately. Activation and trial gates remain. |
 | State/finality | TESTED OFFLINE | Atomic writes, backup, hashes, lock, runtime identity, `ALREADY_PUBLISHED` | Real unattended interruption/resume observations |
 | Research discovery | PARTIALLY VERIFIED | Provider registry, RSS/seed discovery, bounded fetch, local SearXNG | Reliable fresh coverage across all desks |
 | Hard semantic breadth | TESTED OFFLINE | Research-start planning, distinct-event and semantic requirements | Fresh evidence closure under fixed budget |
@@ -174,10 +174,13 @@ be read as proof of a fully parallel autonomous newsroom today.
 
 Exactly one local Codex daily automation is the target. Its canonical command
 is `python dragon_watchdog.py`; the watchdog starts/resumes the supported
-`python dragon_daily.py` entry point. There are no independent desk, cover or
-publisher schedules and no added Task Scheduler/cron/systemd control plane.
-The configured target window is 07:00–10:30 **Africa/Casablanca**, not UTC.
-Both scheduler configuration and cutover activation remain disabled.
+`python dragon_daily.py` entry point. The V5 operating model does not assign
+independent desk, cover or publisher schedules or an additional Task
+Scheduler/cron/systemd control plane. Existing V4 fallback schedules remain
+subject to the documented cutover. The configured target window is
+07:00–10:30 **Africa/Casablanca**, not UTC. The tracked local configuration
+disables scheduler and cutover activation. The last documented local Codex
+automation state was PAUSED; verify current live state separately.
 
 A daily process lock, owner PID and heartbeat prevent duplicate execution.
 The watchdog assesses live, dead, corrupt and missing-state cases; it does not
