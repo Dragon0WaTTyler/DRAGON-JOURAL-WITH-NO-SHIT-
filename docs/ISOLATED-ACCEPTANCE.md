@@ -9,7 +9,11 @@ The manifest pins the canonical linked worktree, exact Git SHA, clean source,
 all effective repository configuration, existing runtime fingerprint, browser
 executable hash, and the authoritative paused Codex automation file and hash.
 The resolved provider configuration and executable are included in the effective
-configuration hash. Both worktrees' scheduler switches must remain disabled.
+configuration hash. For the native Codex adapter this also binds the resolved
+inner CLI path, executable SHA-256 and research mode, using the adapter's existing
+resolution. A missing CLI fails preparation; changing the path, bytes or mode
+invalidates qualification. This check invokes no CLI or model. Older manifests
+require fresh qualification. Both worktrees' scheduler switches must remain disabled.
 Configuration hashing includes
 the scheduler switches even though the existing runtime fingerprint deliberately
 excludes deployment switches. No identity fields or configuration overrides are

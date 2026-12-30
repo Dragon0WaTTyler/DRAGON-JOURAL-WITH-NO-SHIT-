@@ -108,6 +108,18 @@ def effective_configuration_hash(root, browser_runtime):
     _require(type(provider) is LocalCommandEditorialProvider, "ISOLATED_PROVIDER_INVALID", "Configured local provider required")
     executable = Path(shutil.which(provider.command[0]) or provider.command[0]).resolve()
     _require(executable.is_file(), "ISOLATED_PROVIDER_INVALID", "Provider executable missing")
+    native_codex = None
+    if any(Path(part).name == "codex_editorial_provider.py" for part in provider.command):
+        from scripts.codex_editorial_provider import _binary, _research_mode
+        try:
+            binary = _binary()
+            native_executable = Path(shutil.which(binary) or binary).resolve()
+            mode = _research_mode()
+        except (OSError, RuntimeError) as exc:
+            raise IsolatedAcceptanceError("ISOLATED_PROVIDER_INVALID", "Native Codex configuration unavailable") from exc
+        _require(native_executable.is_file(), "ISOLATED_PROVIDER_INVALID", "Native Codex executable missing")
+        native_codex = {"executable": str(native_executable),
+                        "sha256": sha256_file(native_executable), "research_mode": mode}
     inventory = {}
     for path in sorted((root / "config").rglob("*")):
         if path.is_file():
@@ -116,7 +128,8 @@ def effective_configuration_hash(root, browser_runtime):
     return canonical_hash({"files": inventory, "effective_local_config": config,
                            "browser_runtime": browser_runtime, "provider": asdict(provider),
                            "provider_model": os.environ.get("DRAGON_CODEX_MODEL", "").strip(),
-                           "provider_executable": str(executable), "provider_executable_sha256": sha256_file(executable)})
+                           "provider_executable": str(executable), "provider_executable_sha256": sha256_file(executable),
+                           "native_codex": native_codex})
 
 
 def build_identity(root, *, commit, automation_file, browser_runtime):
