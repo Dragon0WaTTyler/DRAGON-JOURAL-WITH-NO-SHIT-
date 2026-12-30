@@ -304,6 +304,8 @@ def test_public_rss_search_discovers_unknown_domains_as_leads_only() -> None:
             b"<rss><channel><item><title>Unknown source</title><link>https://outside.example/report</link></item></channel></rss>",
         ),
     )
+    # The automatic exact-page follow-up has its own transport boundary.
+    adapter.source_transport = lambda url, *_: FetchResponse(url, 503, "text/plain", b"offline")
     execution = execute_research_round(_job(), adapter, CONFIG)
     observation = execution["observations"][0]
     assert observation["observation_class"] == "LEAD"
@@ -321,6 +323,7 @@ def test_public_rss_search_keeps_publisher_hint_non_evidentiary() -> None:
             b"<rss><channel><item><title>Notice</title><link>https://news.google.com/rss/articles/wrapper</link><source url=\"https://portal.example/news\">Portal Example</source></item></channel></rss>",
         ),
     )
+    adapter.source_transport = lambda url, *_: FetchResponse(url, 503, "text/plain", b"offline")
     execution = execute_research_round(_job(), adapter, CONFIG)
     observation = execution["observations"][0]
     assert observation["publisher_hint_url"] == "https://portal.example/news"

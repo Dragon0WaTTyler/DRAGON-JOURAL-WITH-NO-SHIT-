@@ -866,3 +866,24 @@ lanes, provenance/finality and the frozen Terra compatibility environment remain
 unchanged. No live acquisition, generation or source publication was performed;
 review/owner authorization remain separate and production stays BLOCKED. See
 [the verified boundary](docs/UNIFIED-ACQUISITION-ACCOUNTING.md#bounded-head-health-probes).
+
+## Offline SearXNG dispatch reconciliation — 2026-12-30
+
+This focused milestone starts from PR #12's authoritative merged main
+`5dc55a45edaccffef7117ffda67a1485ff2a0e52`, tree
+`2cc9eaaa0bda3a5a012b2136850cfe048c09f2b9`. Recording and byte fixtures
+qualify existing local search reservations, preflights, retries, redirect refusal,
+allowances, interruptions and concurrency. No configured query bypass was found.
+The sole production correction makes root readiness use the returned reservation
+allowance. The current one-byte sample has no confirmed overrun; a synthetic
+wider-sample/narrower-budget test demonstrates the robustness issue. Root samples
+remain fully charged unknown transfers. The optional HTTPS/custom boundaries,
+container background healthcheck and unsupported internal engine guarantees are
+documented in [the canonical accounting contract](docs/UNIFIED-ACQUISITION-ACCOUNTING.md#searxng-dispatch-reconciliation).
+
+HEAD/policy URL identity, native guards, frozen Terra 6.1 Medium, one invocation,
+16 actions, acquisition ceilings, mandatory lanes and production settings remain
+unchanged. No live search, public request, model generation, scheduler activation,
+cutover or publication occurred. Exact candidate evidence and verified recovery
+remain local; independent review and owner publication authorization are pending.
+PRODUCTION_STATUS: BLOCKED.

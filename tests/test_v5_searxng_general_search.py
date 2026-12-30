@@ -173,6 +173,8 @@ def test_unavailable_searxng_uses_bounded_rss_fallback_without_promoting_search_
         adapter_id="public-rss-search", endpoint_template="https://rss.example/?q={query}",
         transport=lambda url, *_: FetchResponse(url, 200, "application/rss+xml", b"<rss><channel><item><title>Unknown outlet</title><link>https://outside.example/report</link></item></channel></rss>"),
     )
+    # Discovery can schedule an exact-page follow-up; keep that offline too.
+    rss.source_transport = lambda url, *_: FetchResponse(url, 503, "text/plain", b"offline")
     execution = execute_research_round(job, DiscoveryAdapterChain([rss, searx]), CONFIG, actions=[searx_action])
     assert {item["discovery_channel"] for item in execution["observations"]} >= {"searxng-general-search", "public-rss-search"}
     lead = next(item for item in execution["observations"] if item["discovery_channel"] == "public-rss-search")

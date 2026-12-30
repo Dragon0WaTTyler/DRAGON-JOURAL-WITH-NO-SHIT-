@@ -38,8 +38,9 @@ Each dispatch reserves its response allowance before I/O, using an immediate
 SQLite transaction. Completed response bodies release unused allowance; partial,
 interrupted or unknown transfers retain the whole reservation. Retries consume
 another request. Redirect bodies consume bytes and each next hop needs a fresh
-reservation and URL validation. Search redirects are refused. No extra read byte
-is taken beyond the remaining allowance to detect truncation; unknown/full-buffer
+reservation and URL validation. Configured local SearXNG search redirects are
+refused. No extra read byte is taken beyond the remaining allowance to detect
+truncation; unknown/full-buffer
 responses fail conservatively instead. This can block valid large responses.
 
 The process-wide scope is visible to worker threads; overlapping/nested scopes
@@ -57,7 +58,7 @@ still owns source identity, capture hashes and extraction provenance.
 | --- | --- | --- | --- |
 | Source monitoring | `monitor_watchlist` | Transport wrapper; guarded fresh pilot calls use its underlying hop accounting | Offline shared exhaustion reproduction/regression; reused captures do not become new requests |
 | RSS/Atom discovery | configured feed/search adapters, `_configured_feed_results` | Feed GETs and query dispatches counted distinctly at existing transport calls | Common transport coverage; parsing cannot promote a discovery record to evidence |
-| SearXNG | `SearxngSearchAdapter`, `_local_searxng_transport` | Search count plus aggregate body bytes, redirects refused | Offline adapter and HTTP fixtures; no live parsed-result search performed |
+| SearXNG | `SearxngSearchAdapter`, `_local_searxng_transport` | Search count plus aggregate body bytes; configured local redirects refused | Offline adapter and HTTP fixtures; optional HTTPS/custom boundaries detailed below; no live parsed-result search performed |
 | Search preflight | `_probe_general_search` | Its real query consumes the same search budget in scope | No special free health query; service-root readiness remains non-search |
 | Static HTML | `_fetch`, `default_transport` | Shared fetch reservation; each redirect separately charged | Exhaustion, redirects, failure bodies, partial reads and retries tested offline |
 | Structured documents | `fetch_and_extract_source` | Same accounted HTTP body before local extraction | No separate free PDF/JSON/CSV download route; local parsing is not another fetch |
@@ -187,9 +188,107 @@ partial failure/interruption/reopen, concurrent request reservations, shared
 ledger handles, unexpected exposed bodies, hidden wire bodies, no GET fallback,
 required-policy/custom-transport guards and unchanged out-of-scope behavior.
 The acquisition, native parent-dispatch and one-shot guards remain unchanged.
-Dynamic browser accounting, SearXNG reconciliation, native tool suppression,
+Dynamic browser accounting, native tool suppression,
 remote model/cost limits and full daily acquisition acceptance remain unqualified.
 No live acquisition or generation is part of this evidence.
+
+## SearXNG dispatch reconciliation
+
+This offline milestone starts at PR #12's merged main
+`5dc55a45edaccffef7117ffda67a1485ff2a0e52`, tree
+`2cc9eaaa0bda3a5a012b2136850cfe048c09f2b9`. The existing ledger and search
+subsystem are retained. There is no newly confirmed dispatch bypass in the
+configured DRAGON-to-SearXNG query path. Qualification applies only while an
+explicit acquisition scope is active; no production scope is enabled here.
+
+The root readiness checker discarded the reservation's returned allowance. Its
+current `HEALTH_RESPONSE_BYTES = 1` cannot exceed a positive smaller integer
+allowance: this is **not a confirmed current budget overrun**. An offline
+robustness reproduction widens the requested sample to four bytes and narrows
+the ledger allowance to two; the old checker still requests four from `read`.
+The sole production correction reads the returned allowance and checks that
+many prefix bytes. The unchanged one-byte control passes before and after.
+The probe still retains its entire reservation as `FAILED_UNKNOWN`, even on
+PASS; HTTP 200 and a sampled prefix never establish a complete GET or search
+readiness. Exhaustion prevents `connection.request`; constructing an
+`HTTPConnection` does not dispatch. Docker inspection is mocked in these tests.
+
+| Route / call chain | Classification and reservation | Offline qualification / boundary |
+| --- | --- | --- |
+| `check_local_searxng_readiness` -> `HTTPConnection.request(GET /)` | Fetch; reserve before request, read returned prefix allowance | Identity/binding gates, one-byte control, narrowed synthetic allowance, exhaustion, redirect status, timeout, interrupt, durable unknown sample; client never follows a redirect |
+| `_probe_general_search` -> `fetch_transport` -> `_local_searxng_transport` | Search; same ledger as ordinary queries | Response-only preflight consumes a real query reservation; checks HTTP/body availability, **not parsed leads**. Outside a scope its historical sampled `urlopen` path is unchanged and unqualified |
+| `audit_live_provider_gates` -> configured `SearxngSearchAdapter.execute` | Search; same local transport and reservation | Distinct parsed-result preflight requires a LEAD; mocked Docker/provider checks demonstrate no free query or provider generation |
+| Planner, recovery, fallback, language/page variants -> `SearxngSearchAdapter.execute` -> `fetch_transport` | Every query invocation is search; built-in marker avoids double reservation | Caller retries consume fresh reservations. JSON errors, empty results and engine failures do not refund requests |
+| `_local_searxng_transport` direct or via adapter -> `accounted_http(local_search=True)` -> `transfer` -> HTTP open | Search explicitly selected before open, including direct calls | Independent SQLite read sees `STARTED` before open. Actual allowance reaches `read`; 301/302/303/307/308 refuse after the accounted first response, including real urllib handler fixtures |
+| Optional `HTTPS_ONLY` adapter -> `default_transport` -> `accounted_http` | Search via thread-local route kind; public URL/DNS checks and reservation per manual hop | Already accounted; follows separately reserved public redirects, unlike local refusal. Exhaustion or unsafe destination prevents next hop; no endpoint policy or enablement changed |
+| Caller-provided search transport -> `fetch_transport` | One search reservation per trusted transport invocation; actual allowance passed | Reported `redirect_count` or oversized body fails with full unknown charge. Hidden internal retries/redirects, false accounting markers or dishonest metadata cannot be contained; arbitrary custom transports are not qualified network sandboxes |
+| Exact-page follow-up through SearXNG adapter -> `_fetch_action_source` | Fetch through public source transport, separate from discovery queries | Required-policy rejection remains before dispatch; snippets and health results never become evidence |
+| Compose container root healthcheck | Service-owned periodic root request outside DRAGON's process scope | Not a search; no host ledger guarantee for deployment background traffic |
+| SearXNG internal engine requests | Outside the DRAGON HTTP dispatch boundary | No reservation interface or comprehensive upstream enforcement established |
+
+Recording fixtures cover count/aggregate exhaustion, response allowance,
+completed error bodies, missing/mismatched lengths, full unknown-length buffers,
+connect/read/close failures, interruption, explicit retry, abandoned `STARTED`
+reservations on reopening, concurrent search reservations and independent ledger
+handles. Unknown or interrupted transfers retain their full allowance; completed
+bodies release unused bytes even when status, parsing or result acceptance fails.
+Root fetch and search counts are distinct but share aggregate bytes. No sentinel
+read is added. The metric remains application response bodies, excluding headers
+and hidden wire/socket/TLS bytes. Trusted custom transports must implement those
+semantics themselves.
+
+The offline verification guard also exposed three existing RSS discovery fixtures
+whose automatic exact-page follow-ups were not mocked. DNS was denied before
+resolution and no connection occurred. Those fixtures now provide explicit
+offline source responses; their lead/provenance assertions remain unchanged.
+
+### Internal engine observability
+
+The committed deployment pins
+`docker.io/searxng/searxng@sha256:a93b665d10ce0675e8d2124187943111399ba69f384228c51b4cd21fdceda0bc`.
+Mounted `settings.yml` uses `use_default_settings: true`, enables HTML/JSON,
+disables debug, limiter and image proxy, and declares no explicit engine list.
+DRAGON sends query/category/language/page/time filters and reads bounded JSON;
+it exchanges no reservation identities for internal engine dispatches. The pin
+identifies the configured artifact; it does not establish current runtime
+identity, inherited engine inventory or per-request internal traffic. This
+milestone neither inspects a running service nor fetches an upstream source tree.
+
+SearXNG JSON may contain result `engine`/`engines` attribution and optional
+`unresponsive_engines` diagnostics. The existing DRAGON parser retains the
+singular optional `engine` field, not the complete `engines` array, and bounded,
+sanitized error classes (at most 16 failures); raw/parsed/filtered counts measure
+result rows. Synthetic multi-engine attribution and failure metadata still produce
+one **local** search reservation. These fields do not identify every attempted
+dispatch, redirect, retry, auxiliary request or response byte. Absent failures do
+not prove no upstream request occurred. Duplicates, merging and empty results do
+not provide reliable request cardinality either.
+
+No audited digest-bound internal dispatch trace or transactional upstream
+reservation source is available in this evidence. Exact engine/request mappings,
+upstream retry/redirect accounting, request concurrency, upstream body/wire bytes,
+cross-process/background traffic and an aggregate upstream ceiling remain
+unsupported. Logs, aggregate counters, image/configuration pins, limiter settings
+or an engine count alone cannot establish comprehensive enforcement. One local
+query must never be relabeled one upstream request. No SearXNG internals, proxy,
+deployment, engine enablement or production configuration changes follow.
+
+### Review and publication boundary
+
+The complete source diff, executed regressions, protected-state hashes, secret
+scans and verified local recovery bundle are preserved in the exact candidate's
+private text review packet and durable checkpoint. Offline tests do not establish
+live parsed-result readiness, full acquisition acceptance or publication authority.
+Independent exact-SHA review and owner authorization remain required. Publication
+also requires genuine regression, secret/privacy and publication attestations
+bound to the final outgoing SHA/tree and destination; automated scans and this
+implementation report cannot substitute for them.
+HOST_CONTROLLED_TOOL_SUPPRESSION_UNVERIFIED, native parent guard, frozen Terra
+6.1 Medium runtime, one provider invocation, 16 executor actions, acquisition
+ceilings, provenance and mandatory lanes remain unchanged. HEAD accounting and
+its policy-only URL identities remain unchanged. No live searches, public
+requests, generation, browser accounting, scheduler activation or cutover is
+authorized by this milestone. **PRODUCTION_STATUS: BLOCKED.**
 
 ## Evidence handoff and durability
 

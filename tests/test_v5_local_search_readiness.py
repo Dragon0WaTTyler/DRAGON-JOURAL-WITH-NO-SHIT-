@@ -237,3 +237,84 @@ def test_acceptance_specific_preflight_still_blocks_when_search_probe_fails(tmp_
             service_probe=lambda _: {"status": "BLOCKED"},
         )
     assert caught.value.code == "GENERAL_SEARCH_UNHEALTHY"
+
+
+@pytest.mark.parametrize("requested,allowance", [(1, 1), (4, 2)])
+def test_scoped_root_reads_reservation_allowance_as_unknown_prefix(service_root, monkeypatch, requested, allowance):
+    from dragon.acquisition_accounting import AcquisitionLedger, acquisition_scope
+    root, _ = service_root
+    book = AcquisitionLedger(root / "accounting.sqlite3", searches=1, fetches=1,
+        response_bytes=allowance, total_bytes=allowance)
+    monkeypatch.setattr("dragon.local_search_readiness.HEALTH_RESPONSE_BYTES", requested)
+    reads = []
+    def request(self, method, path, headers):
+        assert book.snapshot()["transfers"][0][1:] == ("fetch", allowance, None, "STARTED")
+        self.requested = (method, path, headers)
+    def read(cap):
+        reads.append(cap)
+        assert cap == allowance
+        return b"x" * cap
+    monkeypatch.setattr(FakeConnection, "request", request)
+    FakeConnection.response = FakeResponse(body=b"longer root body")
+    monkeypatch.setattr(FakeConnection.response, "read", read)
+    with acquisition_scope(book):
+        assert check_local_searxng_readiness(root)["status"] == "PASS"
+    reopened = AcquisitionLedger(book.path, searches=1, fetches=1,
+        response_bytes=allowance, total_bytes=allowance)
+    assert reads == [allowance]
+    assert reopened.snapshot()["transfers"][0][3:] == (None, "FAILED_UNKNOWN")
+    assert reopened.snapshot()["charged_body_bytes"] == allowance
+    assert FakeConnection.instances[0].closed
+
+
+@pytest.mark.parametrize("kind", ["request", "bytes"])
+def test_scoped_root_exhaustion_prevents_http_dispatch(service_root, kind):
+    from dragon.acquisition_accounting import AcquisitionLedger, AcquisitionLimit, acquisition_scope
+    root, _ = service_root
+    book = AcquisitionLedger(root / "accounting.sqlite3", searches=1, fetches=1,
+        response_bytes=1, total_bytes=1)
+    identity, _ = book.reserve("fetch" if kind == "request" else "search", 1)
+    book.finish(identity, 0 if kind == "request" else None)
+    with acquisition_scope(book), pytest.raises(AcquisitionLimit, match="FETCH_LIMIT|BYTE_LIMIT"):
+        check_local_searxng_readiness(root)
+    assert FakeConnection.instances[0].requested is None and FakeConnection.instances[0].closed
+
+
+@pytest.mark.parametrize("status,error", [(302, None), (200, TimeoutError()), (200, KeyboardInterrupt())])
+def test_scoped_root_redirect_failure_and_interrupt_retain_prefix_reservation(service_root, status, error):
+    from dragon.acquisition_accounting import AcquisitionLedger, acquisition_scope
+    root, _ = service_root
+    book = AcquisitionLedger(root / "accounting.sqlite3", searches=1, fetches=1,
+        response_bytes=1, total_bytes=1)
+    FakeConnection.response = FakeResponse(status=status, read_error=error)
+    with acquisition_scope(book):
+        if isinstance(error, KeyboardInterrupt):
+            with pytest.raises(KeyboardInterrupt):
+                check_local_searxng_readiness(root)
+        else:
+            assert check_local_searxng_readiness(root)["status"] == "BLOCKED"
+    assert len(FakeConnection.instances) == 1 and FakeConnection.instances[0].closed
+    assert book.snapshot()["transfers"][0][3:] == (None, "FAILED_UNKNOWN")
+
+
+def test_root_and_ordinary_query_share_bytes_but_distinct_request_kinds(service_root):
+    from dragon.acquisition_accounting import AcquisitionLedger, acquisition_scope
+    from dragon.deep_research_executor import SearxngSearchAdapter
+    from dragon.discovery import FetchResponse
+    root, _ = service_root
+    body = b'{"results":[]}'
+    book = AcquisitionLedger(root / "accounting.sqlite3", searches=1, fetches=1,
+        response_bytes=100, total_bytes=1 + len(body))
+    calls = []
+    def transport(url, timeout, cap):
+        calls.append(cap)
+        return FetchResponse(url, 200, "application/json", body)
+    search = SearxngSearchAdapter(adapter_id="offline", base_url="http://127.0.0.1:8088",
+        endpoint_policy="LOCAL_PRIVATE_ONLY", timeout_seconds=1, maximum_bytes=100,
+        maximum_results=1, transport=transport)
+    with acquisition_scope(book):
+        assert check_local_searxng_readiness(root)["status"] == "PASS"
+        search.execute({"action_type": "SEARCH_DISCOVERY", "query": "offline"})
+    assert calls == [len(body)]
+    assert [row[1] for row in book.snapshot()["transfers"]] == ["fetch", "search"]
+    assert book.snapshot()["charged_body_bytes"] == 1 + len(body)
