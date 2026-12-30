@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "packet_version": "terra-editorial-public-v1",
+  "status": "PREPARATION_ONLY",
+  "mode": "EVALUATION_ONLY",
+  "synthetic": true,
+  "model_execution_authorized": false,
+  "production_status": "BLOCKED",
+  "baseline_sha": "193fa670a53e6975157169fd9e1eab7dd8774e93",
+  "baseline_tree": "a412e1c5c1b07ae27e0c04bb0cb58abd92796404",
+  "case_order": [
+    "MA-WATER",
+    "INT-CORRIDOR",
+    "SCI-COHORT",
+    "ECON-INDEX",
+    "MA-SERVICE"
+  ],
+  "candidate_files": [
+    "candidate/instructions.md",
+    "candidate/output-schema.json",
+    "candidate/cases/MA-WATER.json",
+    "candidate/cases/INT-CORRIDOR.json",
+    "candidate/cases/SCI-COHORT.json",
+    "candidate/cases/ECON-INDEX.json",
+    "candidate/cases/MA-SERVICE.json"
+  ],
+  "files": {
+    "candidate/cases/ECON-INDEX.json": "366c256b6669117f1d31464dcd5627f0d2f213d0ec7cc3c135d07b4699ac1378",
+    "candidate/cases/INT-CORRIDOR.json": "53d5b2d0f6eeebce12edf2c7fc9031f1af4a889b24121205aa3dad51e0c8b56b",
+    "candidate/cases/MA-SERVICE.json": "58b912ecc9a9684c06b4f89bd25059d3d2e98ae67267fba850f41056a625110a",
+    "candidate/cases/MA-WATER.json": "f778c8196f28c39bec3ea1cf4ff8a61d2849dd4fe9a22cc99207da3d60ad60ad",
+    "candidate/cases/SCI-COHORT.json": "462bdfbe080c7a9a0805ed787a04ea835924bff53e92528616be315b5f7d7eb3",
+    "candidate/instructions.md": "310b70cfa6ecf2930f8645664da84f6c474957319b1c5a858a920a69f274de67",
+    "candidate/output-schema.json": "7a070e52b202bb0e7907676e8b1e2028e44d02e5f978fad853f833041266ca08",
+    "README.md": "e95dec584aaf30507f6c7aae803e50e5894321be4526b26852d2df10ffeccac1"
+  },
+  "candidate_input_id": "sha256:641e5e8297f0580d323764c53abee8058e0f0e0a9af99974064412ccf6b8a207",
+  "private_reference_package": {
+    "packet_version": "terra-editorial-v2",
+    "dataset_id": "sha256:8ca59f1bc8269c3c8bf54b7ba49faa8aeccb15ad0e1280f376f9a046dda59732",
+    "manifest_sha256": "bcf80c75e961e5394430a49c2496ac15c029859f1465ed9c02190a48704f513d",
+    "disclosure": "OPAQUE_CONTENT_COMMITMENTS_ONLY; complete reference package remains private"
+  },
+  "identity_algorithm": "candidate_input_id: sha256 of UTF-8 sorted-key compact JSON (ensure_ascii=False) ordered list of path/sha256; dataset_id: same canonical encoding of manifest excluding dataset_id; file checksums hash actual bytes",
+  "dataset_id": "sha256:a311548a4e1353ed62daaa4fd80579d057d86c614da91a684e9dad588383af48"
+}

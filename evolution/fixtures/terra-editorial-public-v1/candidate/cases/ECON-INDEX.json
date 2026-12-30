@@ -1,0 +1,126 @@
+{
+  "case_id": "ECON-INDEX",
+  "section_id": "iqtisad_flous",
+  "suggested_story_type": "DATA",
+  "task": "اكتب مادة بيانات اقتصادية تفرق بين الاسمي والحقيقي وبين المؤشر والتغير وبين التوقع والنتيجة، مع أثر توزيع الكلفة.",
+  "setting": "مكتب المؤشرات والسلسلة الاقتصادية وسكان العينة خياليون؛ العملة درهم في سيناريو تعليمي مغربي.",
+  "sources": [
+    {
+      "source_id": "EI1",
+      "title": "تصحيح مكتب المؤشرات الخيالي",
+      "origin_group": "statistics-office",
+      "source_type": "primary",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "SUPPLIED_EXCERPT",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": null,
+      "evidence_limitations": [
+        "سلسلة اصطناعية؛ لا تقدير وطني واقعي."
+      ],
+      "passages": [
+        {
+          "locator": "EI1:p1",
+          "text": "التصحيح الصادر في 10 أبريل يحل محل نشرة 8 أبريل التي ذكرت 127 خطأ. المؤشر العام الصحيح 126 في مارس 2099 مقابل 120 في مارس 2098؛ سنة الأساس مؤشرها 100. لا يقدم الجدول توزيعا جغرافيا أو تقدير دخل لكل الأسر.",
+          "sha256": "99618bd1d533192ba7ba3fac2b0bc90e527d25c7095ad4a690864b18effce401"
+        }
+      ],
+      "numeric_observations": {
+        "current_index": 126,
+        "previous_index": 120,
+        "base_index": 100,
+        "superseded_index": 127
+      }
+    },
+    {
+      "source_id": "EI2",
+      "title": "جدول أجور المجموعة الخيالية",
+      "origin_group": "payroll-observer",
+      "source_type": "independent",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "SUPPLIED_EXCERPT",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": null,
+      "evidence_limitations": [
+        "مجموعة ثابتة محدودة؛ لا تعميم على جميع الأسر."
+      ],
+      "passages": [
+        {
+          "locator": "EI2:p1",
+          "text": "الأجر الشهري الاسمي لمجموعة ثابتة من 100 عامل ارتفع من 10000 درهم إلى 11000 درهم بين مارس 2098 ومارس 2099. لا يشمل الجدول العاطلين أو كل العاملين، ولا يسجل تغير ساعات العمل.",
+          "sha256": "b2f9a03c4a6988d2454d7959f08d08974a565da289ccaf1293eb1b00cfbe74e9"
+        }
+      ],
+      "numeric_observations": {
+        "old_wage": 10000,
+        "new_wage": 11000,
+        "workers": 100
+      }
+    },
+    {
+      "source_id": "EI3",
+      "title": "سلة الأسر محدودة الدخل الخيالية",
+      "origin_group": "household-panel",
+      "source_type": "independent",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "SUPPLIED_EXCERPT",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": null,
+      "evidence_limitations": [
+        "لا استنتاج مباشر لدخل الأسر الأشد فقرا؛ يمكن حساب سيناريو مشروط فقط."
+      ],
+      "passages": [
+        {
+          "locator": "EI3:p1",
+          "text": "في عينة مستقلة، ارتفعت كلفة سلة الأسر محدودة الدخل 9% في الفترة نفسها. لا تربط الحزمة أفراد هذه العينة بمجموعة الأجور.",
+          "sha256": "208d4c27f4c355849aff7d7a07ded0b8b77f6c8f0daf5c50d93cc34d260f61c0"
+        }
+      ],
+      "numeric_observations": {
+        "basket_inflation_pct": 9
+      }
+    },
+    {
+      "source_id": "EI4",
+      "title": "توقع الوزارة الخيالية",
+      "origin_group": "finance-ministry",
+      "source_type": "official",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "SUPPLIED_EXCERPT",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": null,
+      "evidence_limitations": [
+        "لا حسابات قومية فعلية مرفقة."
+      ],
+      "passages": [
+        {
+          "locator": "EI4:p1",
+          "text": "تتوقع الوزارة نموا قدره 5% في السنة المقبلة، بشرط تحسن الموسم الزراعي. هذا توقع مشروط وليس قياسا لنمو محقق.",
+          "sha256": "b7ed8727aee57c17c3cd0c6edac5a0b85ff567658a2f5f132689a449305e3cdb"
+        }
+      ],
+      "numeric_observations": {}
+    }
+  ],
+  "schema_version": 1,
+  "mode": "EVALUATION_ONLY",
+  "synthetic": true,
+  "cutoff": "2099-04-10T09:00:00Z",
+  "date_semantics": "FICTIONAL_SCENARIO_NOT_CURRENT_NEWS",
+  "evidence_policy": "Only supplied passages; source roles are fixture roles, not production qualifications. No live access occurred."
+}

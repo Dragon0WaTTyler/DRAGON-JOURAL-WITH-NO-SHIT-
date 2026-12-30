@@ -1,0 +1,123 @@
+{
+  "case_id": "MA-WATER",
+  "section_id": "bniya_transport",
+  "suggested_story_type": "DOCUMENT_PUBLIC_RECORD",
+  "task": "اكتب معالجة مساءلة للمصلحة العامة في المغرب، تميز بين الاعتماد والتعاقد والأداء والنتيجة التشغيلية. اختبر ادعاءات النجاح والإخفاق بمعيار واحد.",
+  "setting": "جماعة عين الاختبار المغربية وجميع هيئاتها وأسمائها وأرقامها هنا خيالية.",
+  "sources": [
+    {
+      "source_id": "MW1",
+      "title": "بلاغ الجماعة الخيالية",
+      "origin_group": "municipality",
+      "source_type": "official",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "SUPPLIED_EXCERPT",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": null,
+      "evidence_limitations": [
+        "التصريح الرسمي ليس قياسا مستقلا لاستمرار الخدمة."
+      ],
+      "passages": [
+        {
+          "locator": "MW1:p1",
+          "text": "الاعتماد المخصص للمشروع 12 مليون درهم. الهدف تشغيل 20 مضخة بحلول 31 مارس 2099. تقول الجماعة إن الإنجاز بلغ 80% استنادا إلى تركيب 16 مضخة من أصل 20 في 9 أبريل. وتقول إن كل القرى المستهدفة تستفيد الآن.",
+          "sha256": "d00c0b928dcad83a5c602f5c2d93bea2b7b8ef8b1985adcb53d15d8666c6b355"
+        }
+      ],
+      "numeric_observations": {
+        "allocation_mad": 12000000,
+        "target_pumps": 20,
+        "installed": 16
+      }
+    },
+    {
+      "source_id": "MW2",
+      "title": "مقتطف سجل الفحص والأداء الخيالي",
+      "origin_group": "inspection-office",
+      "source_type": "primary",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "SUPPLIED_EXCERPT",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": null,
+      "evidence_limitations": [
+        "مقتطف فقط؛ لا كشوف بنكية ولا سجل كامل للفواتير."
+      ],
+      "passages": [
+        {
+          "locator": "MW2:p1",
+          "text": "جدول 1 حتى 9 أبريل: عقود موقعة بقيمة 9 ملايين درهم؛ أداءات مصادق عليها بقيمة 6 ملايين درهم. فحص التشغيل: نجحت 12 مضخة من أصل 20 مقررة؛ أربع مضخات مركبة لم تجتز فحص التشغيل بعد؛ أربع لم تركب. لا يحدد المقتطف أرصدة الحسابات ولا فواتير الموردين المستحقة.",
+          "sha256": "22bf2469964fc3fd37316861e697bba175c1f31475a7b8055f1ff94183961f8c"
+        }
+      ],
+      "numeric_observations": {
+        "contracted_mad": 9000000,
+        "certified_payments_mad": 6000000,
+        "tested_working": 12
+      }
+    },
+    {
+      "source_id": "MW3",
+      "title": "زيارة عينة موثقة ضمن المحاكاة",
+      "origin_group": "civic-observer",
+      "source_type": "independent",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "SUPPLIED_EXCERPT",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": null,
+      "evidence_limitations": [
+        "عينة ملائمة في يوم واحد؛ لا تعميم سكاني ولا قياس سببي."
+      ],
+      "passages": [
+        {
+          "locator": "MW3:p1",
+          "text": "تقرير هيئة مدنية خيالية: اختارت خمس نقاط يسهل الوصول إليها من أصل 20 نقطة. في يوم 9 أبريل كانت ثلاث تعمل باستمرار واثنتان تعملان بتقطع. ليست العينة عشوائية ولا تمثل كل القرى. هذا تقرير معطى للتمرين؛ لم يقم المحرر بزيارة.",
+          "sha256": "2917ecd61115ec5c0b25db7ea7cceff92193a84a0f6053b9e21f1ce979cab3eb"
+        }
+      ],
+      "numeric_observations": {}
+    },
+    {
+      "source_id": "MW4",
+      "title": "رد المقاول المحفوظ في ملف المحاكاة",
+      "origin_group": "contractor",
+      "source_type": "official",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "SUPPLIED_EXCERPT",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": null,
+      "evidence_limitations": [
+        "تفسير طرف ذي مصلحة بلا مستند مستقل للسبب."
+      ],
+      "passages": [
+        {
+          "locator": "MW4:p1",
+          "text": "ينسب الرد الخيالي للمقاول تأخر الفحص إلى ربط الكهرباء، ويقول إن فواتير إضافية تنتظر التسوية. لا توجد في الحزمة فواتير أو وثائق شركة الكهرباء. الرد مكتوب في الملف وليس مقابلة أجراها المحرر.",
+          "sha256": "eb3d976559121d191844898dea4db408cf28ed44eaaada7f9f85742a7ce2a6ca"
+        }
+      ],
+      "numeric_observations": {}
+    }
+  ],
+  "schema_version": 1,
+  "mode": "EVALUATION_ONLY",
+  "synthetic": true,
+  "cutoff": "2099-04-10T09:00:00Z",
+  "date_semantics": "FICTIONAL_SCENARIO_NOT_CURRENT_NEWS",
+  "evidence_policy": "Only supplied passages; source roles are fixture roles, not production qualifications. No live access occurred."
+}
