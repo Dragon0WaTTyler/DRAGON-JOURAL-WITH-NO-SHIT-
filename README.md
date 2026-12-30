@@ -28,6 +28,32 @@ Windows production boundary. Production remains **PRODUCTION_BLOCKED**.
 
 # Current Project Status
 
+**Repository verdict: GITHUB_RECONCILIATION_COMPLETE. Production status:
+BLOCKED.** PR [#8](https://github.com/Dragon0WaTTyler/DRAGON-JOURAL-WITH-NO-SHIT-/pull/8)
+was merged to main as `c76eb75a93d874d340387c4b723b05633a02102b`. This is
+the reconciliation baseline. Start new development from freshly fetched
+`origin/main` and record its actual SHA, which can advance beyond this merge.
+
+The merged source integrates research, Windows runtime, Cloud publishing,
+Cover Director and editorial handoff. The final review resolved Poppler
+readiness, POSIX cleanup and Atom URL handling. The final Windows offline suite
+passed 1,607 tests with 66 skips. Post-merge Linux CI passed 1,594 with 66
+skips and three warnings. An independent main checkout passed 173 offline
+checks with two skips. Skips cover unavailable restricted inputs and
+platform-specific dependencies. An earlier interrupted test failure remains
+unidentified. See [the reconciliation record](docs/RECONCILIATION-2026-12-29.md)
+for scope and [the synchronization workflow](docs/REPOSITORY-SYNC.md) for
+publication and read-back.
+
+**Next priorities are Native Provider Acceptance and Genuine Research
+Acceptance.** Both require the existing separate owner and provider
+authorizations, a qualified isolated environment, bounded execution and
+truthful evidence. Research acceptance must demonstrate mandatory-lane
+acquisition and independent corroboration under the existing budgets and
+gates. See [isolated research acceptance](docs/ISOLATED-ACCEPTANCE.md) and
+[provider lifecycle](docs/PROVIDER-PROCESS-LIFECYCLE.md). Offline fixtures and
+source synchronization do not establish live production acceptance.
+
 Status vocabulary: **DESIGN LOCKED** = agreed target; **IMPLEMENTED** = code
 exists; **TESTED OFFLINE** = deterministic fixtures/integration tests pass;
 **PARTIALLY VERIFIED** = some machine or live evidence exists, with stated limits;
@@ -36,7 +62,7 @@ requirements remain unmet. A fixture PASS never establishes live editorial
 quality. **VERIFIED** is used only for the explicitly named scope, and
 **PRODUCTION ACCEPTED** requires the full unattended acceptance plan.
 
-The reconciliation audit is dated **2026-10-05, Africa/Casablanca**. Exact Git
+A historical reconciliation audit is dated **2026-10-05, Africa/Casablanca**. Exact Git
 lineage, test commands/counts, live outcome and preservation checks are in
 [REPOSITORY-RECONCILIATION-2026-10-05.md](docs/REPOSITORY-RECONCILIATION-2026-10-05.md).
 Local sealed evidence is retained outside disposable worktrees; its absence
@@ -47,13 +73,13 @@ the unchanged two-epoch budget. Both hard lanes remained
 `BLOCKED_BUDGET_BEFORE_REQUIRED_SEARCH`; research stopped at
 `RESEARCH_RECOVERY_REQUIRED` before article generation. Fetching 13 pages,
 including eight discovered child URLs, did not produce an accepted hard-lane
-evidence bundle. The complete Windows regression suite passed **995 tests, with two
-Windows rendering skips**. These results establish a tested development
-baseline, not unattended production acceptance.
+evidence bundle. The then-current Windows regression suite passed **995 tests, with two
+Windows rendering skips**. These historical results describe that development
+baseline and do not establish unattended production acceptance.
 
 | System | Status | What exists now | What still remains |
 | --- | --- | --- | --- |
-| Core architecture | DESIGN LOCKED / IMPLEMENTED | V5 contract, 26-stage dependency graph, local CLI | Whole-product production acceptance |
+| Core architecture | DESIGN LOCKED / IMPLEMENTED | V5 contract, ordered stage graph, local CLI | Whole-product production acceptance |
 | One-trigger orchestration | TESTED OFFLINE | Scheduler contract, watchdog, one daily owner | Existing Codex automation is PAUSED; activation/trial gate |
 | State/finality | TESTED OFFLINE | Atomic writes, backup, hashes, lock, runtime identity, `ALREADY_PUBLISHED` | Real unattended interruption/resume observations |
 | Research discovery | PARTIALLY VERIFIED | Provider registry, RSS/seed discovery, bounded fetch, local SearXNG | Reliable fresh coverage across all desks |
