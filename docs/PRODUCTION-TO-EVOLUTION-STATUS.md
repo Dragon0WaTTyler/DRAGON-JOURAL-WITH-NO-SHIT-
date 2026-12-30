@@ -1,8 +1,9 @@
 # DRAGON production-to-evolution phase status
 
-Current status after PR [#10](https://github.com/Dragon0WaTTyler/DRAGON-JOURAL-WITH-NO-SHIT-/pull/10)
+Current status after PR [#12](https://github.com/Dragon0WaTTyler/DRAGON-JOURAL-WITH-NO-SHIT-/pull/12)
 merged and independently verified: **GITHUB_RECONCILIATION_COMPLETE**.
-Authoritative main at this continuation is `4fb27be6a8e7c087f0d908abf27adf27043718cd`.
+Authoritative supplied main at this continuation is `5dc55a45edaccffef7117ffda67a1485ff2a0e52`.
+The earlier PR #10 continuation used `4fb27be6a8e7c087f0d908abf27adf27043718cd`.
 **PRODUCTION_STATUS: BLOCKED**.
 The reconciliation merge is `c76eb75a93d874d340387c4b723b05633a02102b`.
 Future development starts from freshly fetched `origin/main`; record its
@@ -11,6 +12,15 @@ the integrated source, review and offline verification. The October report
 and dated sections below remain historical records.
 
 ## Next acceptance priorities
+
+Focused offline SearXNG dispatch reconciliation starts from PR #12's authoritative
+merge `5dc55a45edaccffef7117ffda67a1485ff2a0e52` (tree
+`2cc9eaaa0bda3a5a012b2136850cfe048c09f2b9`). Existing local query reservations were sufficient within their
+documented host boundary. The readiness prefix now honors the returned
+reservation allowance; the current one-byte setting had no demonstrated overrun.
+See [the route matrix and upstream limitations](UNIFIED-ACQUISITION-ACCOUNTING.md#searxng-dispatch-reconciliation).
+Internal engine traffic and full acquisition remain unqualified. Candidate
+publication awaits independent review and owner authorization; production is BLOCKED.
 
 1. **Native Provider Acceptance**. Qualify the existing provider lifecycle,
    authorization, containment and runtime through the applicable bounded

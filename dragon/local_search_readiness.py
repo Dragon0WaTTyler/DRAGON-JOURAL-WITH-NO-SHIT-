@@ -143,17 +143,18 @@ def check_local_searxng_readiness(root: Path) -> dict:
     from dragon.acquisition_accounting import active_ledger
     ledger = active_ledger()
     reservation = None
+    allowance = HEALTH_RESPONSE_BYTES
     try:
         if ledger is not None:
-            reservation, _ = ledger.reserve("fetch", HEALTH_RESPONSE_BYTES, destination=f"http://127.0.0.1:{port}/")
+            reservation, allowance = ledger.reserve("fetch", HEALTH_RESPONSE_BYTES, destination=f"http://127.0.0.1:{port}/")
         connection.request("GET", "/", headers={"Accept": "text/html"})
         if connection.sock is not None:
             connection.sock.settimeout(HTTP_TIMEOUT_SECONDS)
         response = connection.getresponse()
-        body = response.read(HEALTH_RESPONSE_BYTES)
+        body = response.read(allowance)
         # This readiness probe intentionally reads a prefix, not a complete
         # body. Keep its reservation; do not label a sampled byte a full GET.
-        if response.status != 200 or len(body) != HEALTH_RESPONSE_BYTES:
+        if response.status != 200 or len(body) != allowance:
             return _blocked("LOCAL_SEARXNG_UNHEALTHY", f"Documented local root health check returned HTTP {response.status} or an empty body.", port=port)
     except TimeoutError:
         return _blocked("LOCAL_SEARXNG_TIMEOUT", "Local SearXNG root health check timed out.", port=port)
