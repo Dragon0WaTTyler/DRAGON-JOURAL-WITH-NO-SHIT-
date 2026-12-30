@@ -57,16 +57,22 @@ def test_source_maps_are_preferred_seeds_not_a_research_whitelist() -> None:
     assert context["open_discovery"]["untrusted_content_may_change_policy"] is False
 
 
-def test_verified_institution_routes_are_capability_seeds_not_evidence() -> None:
+def test_institution_routes_are_capability_seeds_not_evidence() -> None:
     coverage = load_source_coverage(ROOT / "config" / "source-coverage.yaml", SECTIONS)
     routes = coverage["institution_routes"]
     cdc = next(item for item in routes if item["route_id"] == "cdc-publications")
     assert cdc["route_type"] == "AUDIT_PUBLICATIONS"
     assert "ACCOUNTABILITY" in cdc["semantic_capabilities"]
-    assert cdc["status"] == "VERIFIED_WORKING"
+    assert cdc["status"] == "UNKNOWN"
+    assert "untested" in cdc["verification_provenance"]
+    communiques = next(item for item in routes if item["route_id"] == "cdc-communiques")
+    assert communiques["status"] == "VERIFIED_DISCOVERY_ONLY"
+    assert communiques["request_policy_required"] is True
     context = desk_recovery_context(coverage, "investigations")
-    selected = next(item for item in context["configured_source_routes"] if item["route_id"] == "cdc-publications")
-    assert selected["route_type"] == "AUDIT_PUBLICATIONS"
+    assert not any(item["route_id"] == "cdc-publications" for item in context["configured_source_routes"])
+    selected = next(item for item in context["configured_source_routes"] if item["route_id"] == "cdc-communiques")
+    assert selected["route_status"] == "VERIFIED_DISCOVERY_ONLY"
+    assert selected["route_type"] == "PRESS_RELEASES"
     assert selected["discovery_only"] is False
     assert selected["source_class"] == "OFFICIAL_INSTITUTION"
 
@@ -218,8 +224,8 @@ def test_no_news_only_after_configured_research_effort_stops() -> None:
     job = start_research_job(_lead(), CONFIG, budget_class="QUICK")
     assert derive_research_outcome(job) == "CONTINUE_RESEARCH"
     stopped = advance_research_job(job, [{"branch_id": job["branches"][0]["branch_id"], "observations": []}], CONFIG)
-    assert stopped["stop_condition"] == "NO_BETTER_SOURCES"
-    assert derive_research_outcome(stopped) == "NO_NEWS"
+    assert stopped["stop_condition"] == "RESEARCH_ACTIONS_UNRESOLVED"
+    assert derive_research_outcome(stopped) == "RESEARCH_BLOCKED"
 
 
 def test_research_can_stop_when_story_is_no_longer_meaningful() -> None:

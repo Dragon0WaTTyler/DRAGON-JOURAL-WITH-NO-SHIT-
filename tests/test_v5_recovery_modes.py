@@ -1,3 +1,4 @@
+from dragon.post_fetch_qualification import qualify_fetched_artifact
 from dragon.deep_research_executor import build_event_bundles, _observation as make_observation, classify_document_type, create_research_action, extract_event_skeleton, query_ladder, _breadth_event_queries, _pivot_source_class_branches
 from dragon.deep_research_executor import apply_executor_results_to_packet
 from dragon.research_recovery import _breadth_acquisition_plan, _current_process_discovery_context, build_recovery_plan
@@ -15,14 +16,21 @@ def _action(mode="DISCOVER_NEW_EVENT_FOR_SEMANTIC_NEED", target="ACCOUNTABILITY"
 
 
 def _observation(action, *, title, fingerprint="EVENT-1", action_text="orders monitoring", obj="election complaints", source_id="S1"):
+    claim = f"Public authority {action_text} {obj}."
+    role = {"document_type": "DIRECTIVE", "publisher_event_relation": "ISSUER", "evidence_role": "PRIMARY"}
+    qualification = qualify_fetched_artifact(
+        {"publisher": "Public authority", "published_at": "2026-09-10", "claim": claim, "text": claim},
+        role_resolution=role, page_type="OFFICIAL_DECISION", temporal={"active_on_edition_date": True},
+    )
     return {
+        "post_fetch_qualification": qualification,
         "observation_id": "OBS-1", "source_id": source_id, "origin": "official.gov.ma",
         "source_class": "primary", "verification_status": "VALIDATED_EVIDENCE",
         "event_skeleton": {"state": "CONCRETE_EVENT", "event_fingerprint": fingerprint, "title": title,
             "actor": "Public authority", "action": action_text, "object": obj,
             "topic": title, "published_at": "2026-09-10", "lead_paragraphs": f"Public authority {action_text} {obj}.",
             "geography": ["Morocco"], "temporal_relevance": {"active_on_edition_date": True}},
-        "source_role_resolution": {"document_type": "DIRECTIVE", "publisher_event_relation": "ISSUER"},
+        "source_role_resolution": role,
         "evidence_relation": "SUPPORTS", "directness": "DIRECT",
         "article_metadata": {"publisher": {"name": "Public authority"}},
         "provenance": {"action_id": action["action_id"], "originating_recovery_need_id": action["recovery_need_id"], "recovery_mode": action["recovery_mode"]},
@@ -31,6 +39,26 @@ def _observation(action, *, title, fingerprint="EVENT-1", action_text="orders mo
 
 def _source(source_id="S1"):
     return {"id": source_id, "source_type": "primary", "origin": "official.gov.ma", "url": "https://official.gov.ma/directive"}
+
+
+def _process_context(target, text="active national election process"):
+    context = {
+        "text": text, "candidate_id": f"{target}-CANDIDATE", "event_id": f"EVT-{target}",
+        "originating_desk": "investigations" if target == "ACCOUNTABILITY" else "service",
+        "target_function": target, "compatibility_result": "COMPATIBLE",
+        "compatibility_reason": "Fixture has a function-specific candidate match.",
+        "provenance": "SELECTED_CANDIDATE_FUNCTION_MATCH", "planning_only": True,
+        "candidate_scope": {"status": "RESOLVED", "countries": ["MA"], "source": "fixture"},
+    }
+    return context, {
+        "target_function": target, "compatibility_result": "COMPATIBLE",
+        "chosen_context": context,
+        "candidates_considered": [{
+            "candidate_id": context["candidate_id"], "originating_desk": context["originating_desk"],
+            "compatibility_result": "COMPATIBLE", "compatibility_reason": context["compatibility_reason"],
+            "candidate_scope": context["candidate_scope"],
+        }],
+    }
 
 
 def test_mode_b_creates_need_scoped_root_and_validates_accountability():
@@ -137,6 +165,8 @@ def test_observed_official_actor_can_still_resolve_primary():
     action = _action(target="ACCOUNTABILITY", need="N-OFFICIAL")
     action.update({"known_entities": ["Prosecution Authority"], "action_type": "FETCH_URL", "question_id": "Q", "branch_id": "B", "expected_result_type": "EXTRACTED_SOURCE",
                    "provenance_requirements": {"required_role": None, "must_be_distinct_event": True}})
+    action["source_route"] = {"url": "https://prosecution.gov.ma/", "name": "Prosecution Authority",
+                              "role": "PRIMARY", "authority_class": "PRIMARY_ORIGINAL", "discovery_only": False}
     raw = {"url": "https://prosecution.gov.ma/directive", "canonical_url": "https://prosecution.gov.ma/directive",
            "title": "Prosecution Authority directive orders monitoring", "publisher": "Prosecution Authority",
            "text": "Prosecution Authority orders monitoring and rapid complaint processing during the election period. " * 4,
@@ -393,34 +423,37 @@ def test_current_process_context_guides_diversified_queries_without_becoming_eve
         "branches": [{"branch_id": "BR-CURRENT-PROCESS", "question_ids": ["Q-CURRENT-PROCESS"]}],
         "executor_state": {},
     }
+    context, decision = _process_context("ACCOUNTABILITY")
     need = {
         "need_id": "BREADTH:accountability_and_service:1",
         "kind": "NEED_ACCOUNTABILITY_AND_SERVICE",
         "target_editorial_function": "ACCOUNTABILITY",
         "query_context": {
             "research_date": "2026-09-13",
-            "current_process_context": "active national election process",
+            "current_process_context": context,
+            "current_process_context_decision": decision,
         },
         "event_acquisition_plan": {"target_editorial_function": "ACCOUNTABILITY"},
     }
     strategies = _breadth_event_queries({}, need, month="2026-09", primary_language="en", alternate_language="fr", route=None)
     assert len(strategies) == 4
-    assert all(item["current_process_context"] == "active national election process" for item in strategies)
+    assert all(item["current_process_context"]["text"] == "active national election process" for item in strategies)
     assert all("active national election process" in item["query"] for item in strategies if item.get("query"))
     assert all("event_actor" not in item and "actor" not in item for item in strategies)
     action = create_research_action(job, job["branches"][0], recovery_need=need, query_strategy=strategies[0])
-    assert action["current_process_context"] == "active national election process"
+    assert action["current_process_context"]["candidate_id"] == context["candidate_id"]
     assert action["source_class_selection_reason"] == "CURRENT_PROCESS_CONTEXT"
-    assert action["event_context"]["current_process_context"] == "active national election process"
+    assert action["event_context"]["current_process_context"]["text"] == "active national election process"
 
 
 def test_current_process_context_prioritizes_matching_source_class_without_changing_budget():
     for target, expected in (("ACCOUNTABILITY", "ELECTION_INTEGRITY"), ("SERVICE", "ELECTION_ADMINISTRATION")):
+        context, decision = _process_context(target)
         need = {
             "need_id": f"BREADTH:accountability_and_service:{target}",
             "kind": "NEED_ACCOUNTABILITY_AND_SERVICE",
             "target_editorial_function": target,
-            "query_context": {"research_date": "2026-09-13", "current_process_context": "active national election process"},
+            "query_context": {"research_date": "2026-09-13", "current_process_context": context, "current_process_context_decision": decision},
             "event_acquisition_plan": {"target_editorial_function": target},
         }
         strategies = _breadth_event_queries({}, need, month="2026-09", primary_language="en", alternate_language="fr", route=None)
@@ -433,7 +466,7 @@ def test_context_priority_respects_attempted_source_class_memory():
         "need_id": "BREADTH:accountability_and_service:2",
         "kind": "NEED_ACCOUNTABILITY_AND_SERVICE",
         "target_editorial_function": "SERVICE",
-        "query_context": {"research_date": "2026-09-13", "current_process_context": "active national election process"},
+        "query_context": {"research_date": "2026-09-13"},
         "event_acquisition_plan": {"target_editorial_function": "SERVICE"},
         "pivot_mode": "FIND_ALTERNATIVE_EVENT_FOR_SEMANTIC_NEED",
         "pivot_source_classes_attempted": ["ELECTION_ADMINISTRATION"],
@@ -449,16 +482,25 @@ def test_recovery_need_derives_current_process_context_from_selected_packet_fact
     packet = {
         "edition_date": "2026-09-13",
         "sections": [{
-            "section_id": "front",
+            "section_id": "investigations",
             "status": "ACTIVE",
             "selected_candidate_id": "C1",
-            "candidates": [{"id": "C1", "title": "Election campaign enters final phase", "facts": ["Polling continues"]}],
+            "candidates": [{"id": "C1", "title": "Regulator opens formal investigation", "facts": ["A public authority opened a specific investigation."]}],
         }],
+        "hard_target_results": [{"target_id": "HARD:ACCOUNTABILITY", "status": "CANDIDATES_PRODUCED", "candidate_matches": [{
+            "candidate_id": "C1", "semantic_match_rationale": "A public authority opened a specific investigation.",
+            "current_event_rationale": "The authority opened it today.",
+        }]}],
     }
     selected = [(packet["sections"][0], packet["sections"][0]["candidates"][0])]
-    context = _current_process_discovery_context(packet, selected)
-    assert context == "Election campaign enters final phase"
-    assert len(context) <= 160
+    selection = _current_process_discovery_context(packet, selected, "ACCOUNTABILITY")
+    context = selection["context"]
+    assert context["text"] == "Regulator opens formal investigation"
+    assert context["candidate_id"] == "C1"
+    assert context["originating_desk"] == "investigations"
+    assert context["target_function"] == "ACCOUNTABILITY"
+    assert context["compatibility_reason"]
+    assert len(context["text"]) <= 160
 
 
 def test_derived_long_process_context_is_compacted_for_discovery_only():
@@ -476,9 +518,9 @@ def test_derived_long_process_context_is_compacted_for_discovery_only():
         }],
     }
     selected = [(packet["sections"][0], packet["sections"][0]["candidates"][0])]
-    context = _current_process_discovery_context(packet, selected)
-    assert context == "election electoral process 2026"
-    assert len(context) < 96
+    selection = _current_process_discovery_context(packet, selected, "ACCOUNTABILITY")
+    assert selection["context"] is None
+    assert selection["decision"]["fallback"] == "UNANCHORED_FUNCTION_DISCOVERY"
 
 
 def test_pivot_source_class_memory_persists_in_packet_merge():
@@ -489,16 +531,17 @@ def test_pivot_source_class_memory_persists_in_packet_merge():
 
 
 def test_source_class_branch_queries_are_compact_and_context_scoped():
+    context, decision = _process_context("ACCOUNTABILITY", "election electoral process 2026")
     need = {
         "need_id": "BREADTH:accountability_and_service:1",
         "kind": "NEED_ACCOUNTABILITY_AND_SERVICE",
         "target_editorial_function": "ACCOUNTABILITY",
-        "query_context": {"research_date": "2026-09-13", "current_process_context": "election electoral process 2026"},
+        "query_context": {"research_date": "2026-09-13", "current_process_context": context, "current_process_context_decision": decision},
         "pivot_mode": "FIND_ALTERNATIVE_EVENT_FOR_SEMANTIC_NEED",
         "event_acquisition_plan": {"target_editorial_function": "ACCOUNTABILITY"},
         "search_constraints": {"configured_source_routes": [{
             "url": "https://maroc.ma/en/news", "origin": "maroc.ma", "route_type": "NEWS_LISTING",
-            "route_status": "VERIFIED_WORKING", "supported_languages": ["ar", "fr"],
+            "route_status": "VERIFIED_WORKING", "supported_languages": ["ar", "fr"], "authority_scope": "Morocco/national",
         }]},
     }
     strategies = _breadth_event_queries(

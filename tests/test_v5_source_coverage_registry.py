@@ -6,6 +6,7 @@ from dragon.providers import SECTION_HEADINGS
 from dragon.source_coverage import (
     SourceCoverageError,
     build_source_coverage_report,
+    desk_recovery_context,
     load_source_coverage,
     validate_source_registry,
 )
@@ -21,6 +22,16 @@ def test_verified_registry_exposes_families_without_granting_evidence() -> None:
     assert normalized["research_semantics"]["configured_sources_are"] == "preferred_seeds_not_whitelist"
     assert any(item.get("source_family") == "PARLIAMENTARY" for item in normalized["sources"])
     assert all(item.get("primary_evidence") is not True for item in normalized["sources"])
+
+
+def test_recovery_routes_preserve_configured_independent_capability_without_granting_role() -> None:
+    coverage = load_source_coverage(ROOT / "config" / "source-coverage.yaml", SECTIONS)
+    routes = desk_recovery_context(coverage, "investigations")["configured_source_routes"]
+    newsroom = next(item for item in routes if item["source_id"] == "medias24")
+    authority = next(item for item in routes if item["source_id"] == "cour-des-comptes")
+    assert newsroom["independent_reporting_capable"] is True
+    assert authority["independent_reporting_capable"] is False
+    assert "evidence_role" not in newsroom
 
 
 def test_coverage_report_is_deterministic_inventory_and_health_is_separate() -> None:

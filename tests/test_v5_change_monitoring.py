@@ -35,11 +35,13 @@ def target(**overrides) -> dict:
     return value
 
 
-def test_repository_watchlist_is_strict_and_disabled_until_proven() -> None:
+def test_repository_watchlist_requires_scoped_transport_after_capture_validation() -> None:
     value = load_change_watchlist(ROOT / "config" / "change-watchlist.yaml")
     assert value["targets"]
-    assert all(item["enabled"] is False for item in value["targets"])
-    assert all(item["integration_test_status"] == "NOT_RUN" for item in value["targets"])
+    assert all(item["enabled"] is True and item["request_policy_required"] is True for item in value["targets"])
+    assert all(item["integration_test_status"] == "PASS" for item in value["targets"])
+    report = monitor_watchlist(value, transport=lambda *args: pytest.fail("Missing grant reached transport"))
+    assert all(item["error_code"] == "SOURCE_POLICY_REQUIRED" for item in report["targets"])
 
 
 def test_canonical_json_ignores_key_order_then_detects_material_change() -> None:

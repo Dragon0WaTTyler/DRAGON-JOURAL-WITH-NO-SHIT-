@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import re
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from dragon.source_intelligence import normalize_url
+from dragon.discovery import normalize_source_metadata
 
 
 PAGE_TYPES = {
@@ -50,6 +51,10 @@ _NAVIGATION_NOISE = {
     "home", "homepage", "about", "contact", "login", "privacy", "terms", "cookies",
     "accueil", "connexion", "اتصل", "الرئيسية", "من نحن",
 }
+_EXPLICIT_ANNOUNCEMENT_MARKERS = (
+    "press release", "press-release", "official announcement", "public notice",
+    "communiqué", "communique", "بلاغ صحفي", "بلاغ رسمي", "إعلان رسمي",
+)
 
 _OFFICIAL_HOST_MARKERS = (".gov", ".gov.", ".ac.", ".ma")
 _CITATION_MARKERS = ("according to", "announced by", "in a circular", "in a decision", "official portal", "selon le ministère", "selon l'autorité", "وفق", "حسب", "بلاغ", "قرار", "منصة رسمية")
@@ -282,8 +287,38 @@ def _text(raw: dict) -> str:
     return " ".join(str(raw.get(key) or "") for key in ("title", "text", "extracted_text", "publisher")) + " " + " ".join(str(value or "") for value in signals.values())
 
 
+def _has_substantive_article_identity(raw: dict) -> bool:
+    """Require a substantial extracted body and matching visible article identity.
+
+    Structured article metadata is corroborative only: its headline must agree
+    with the page H1, and the extracted text must contain multiple prose-sized
+    paragraphs. This lets an exact child fetch escape a discovery-task label
+    without allowing schema markup alone to turn a listing into an article.
+    """
+    metadata = raw.get("article_metadata") if isinstance(raw.get("article_metadata"), dict) else {}
+    signals = metadata.get("signals") if isinstance(metadata.get("signals"), dict) else {}
+    headline = str(signals.get("jsonld_headline") or metadata.get("title") or raw.get("title") or "")
+    visible_heading = str(signals.get("h1") or "")
+    if not headline.strip() or not visible_heading.strip():
+        return False
+
+    def identity(value: str) -> str:
+        return re.sub(r"[^\w\u0600-\u06ff]+", "", value.casefold(), flags=re.UNICODE)
+
+    identities = [headline, visible_heading]
+    for candidate in (metadata.get("title"), raw.get("title")):
+        if str(candidate or "").strip():
+            identities.append(str(candidate))
+    if len({identity(value) for value in identities}) != 1:
+        return False
+    text = str(raw.get("text") or raw.get("extracted_text") or "").strip()
+    paragraphs = [part.strip() for part in re.split(r"\n+|\r+", text) if len(part.strip()) >= 60]
+    return len(text) >= 500 and len(paragraphs) >= 3
+
+
 def classify_page_type(raw: dict, *, action: dict | None = None) -> str:
     """Classify material shape without assigning an evidence role."""
+    raw = normalize_source_metadata(raw)
     action = action or {}
     host = (urlsplit(str(raw.get("canonical_url") or raw.get("url") or "")).hostname or "").casefold()
     path = (urlsplit(str(raw.get("canonical_url") or raw.get("url") or "")).path or "/").casefold()
@@ -294,11 +329,18 @@ def classify_page_type(raw: dict, *, action: dict | None = None) -> str:
     title = str(raw.get("title") or "").casefold()
     if host in _AGGREGATOR_HOSTS or "news.google.com/rss" in str(raw.get("url") or "").casefold():
         return "AGGREGATOR"
+    if "sitemap" in path.rsplit("/", 1)[-1]:
+        return "OTHER_NAVIGATION"
     if raw.get("material_type") or content_type == "application/pdf":
+        # An explicit document heading identifies its shape, not its issuer or evidentiary role.
+        if (content_type == "application/pdf" or str(raw.get("material_type") or "").upper() == "PDF") and str(raw.get("text") or raw.get("extracted_text") or "").lstrip().casefold().startswith(("communiqué du ", "communique du ")):
+            return "PRESS_RELEASE"
         if any(marker in text for marker in _ACCOUNTABILITY_MARKERS + ("report", "rapport", "تقرير")):
             return "REPORT_DETAIL"
         return "UNKNOWN_PAGE_TYPE"
-    if action.get("discovery_only") and (raw.get("links") or len(text) > 0):
+    explicit_announcement = any(marker in text for marker in _EXPLICIT_ANNOUNCEMENT_MARKERS)
+    if (action.get("discovery_only") and raw.get("links") and not _has_substantive_article_identity(raw)
+            and not explicit_announcement):
         return "LISTING_PAGE"
     if any(marker in title or marker in text[:1800] for marker in ("search results", "résultats de recherche", "نتائج البحث")):
         return "SEARCH_RESULTS_PAGE"
@@ -314,14 +356,20 @@ def classify_page_type(raw: dict, *, action: dict | None = None) -> str:
         return "ARTICLE_DETAIL"
     # Known public navigation surfaces are not article evidence, even when a
     # discovery adapter supplies a synthetic timestamp for the route.
-    if any(marker in path for marker in ("/digital-services", "/services-numeriques", "/actualites", "/news", "/publications", "/downloads", "/press-releases", "/communique", "/rapports", "/reports")):
+    section_markers = ("/digital-services", "/services-numeriques", "/actualites", "/news", "/publications", "/downloads", "/press-releases", "/communique", "/rapports", "/reports")
+    section_root = next((marker for marker in section_markers if path.rstrip("/") == marker), None)
+    is_section_index = section_root is not None or any(
+        path.startswith(marker + "/page/") for marker in section_markers
+    )
+    if is_section_index:
+        marker = section_root or next(marker for marker in section_markers if path.startswith(marker + "/page/"))
         if any(marker in path for marker in ("/digital-services", "/services-numeriques")):
             return "CATEGORY_PAGE"
-        if any(marker in path for marker in ("/publications", "/downloads", "/rapports", "/reports")):
-            return "REPORT_INDEX" if any(marker in path for marker in ("rapport", "report")) else "PUBLICATION_INDEX"
-        if any(marker in path for marker in ("/press-releases", "/communique")):
+        if marker in ("/publications", "/downloads", "/rapports", "/reports"):
+            return "REPORT_INDEX" if marker in ("/rapports", "/reports") else "PUBLICATION_INDEX"
+        if marker in ("/press-releases", "/communique"):
             return "PRESS_RELEASE_INDEX" if not raw.get("published_at") else "PRESS_RELEASE"
-        if any(marker in path for marker in ("/actualites", "/news")) and not raw.get("published_at"):
+        if marker in ("/actualites", "/news") and not raw.get("published_at"):
             return "NEWS_INDEX"
     # About/contact/legal/department landing pages are navigation material even
     # when an extractor supplies a synthetic publication date.  They may be
@@ -347,11 +395,19 @@ def classify_page_type(raw: dict, *, action: dict | None = None) -> str:
         return "SERVICE_NOTICE"
     if any(marker in text for marker in ("audit report", "inspection report", "rapport d'audit", "rapport", "situation du marché", "présentent", "table marocaine", "تقرير الافتحاص")):
         return "REPORT_DETAIL"
-    if types & {"newsarticle", "article", "reportagenewsarticle", "analysisnewsarticle", "liveblogposting"}:
+    # Apply the task-level discovery label only after exact page structure has
+    # been checked for identifiable notices and articles. A child fetch may
+    # inherit discovery_only from its parent route.
+    if action.get("discovery_only") and not _has_substantive_article_identity(raw) and (raw.get("links") or len(text) > 0):
+        return "LISTING_PAGE"
+    if types & {"newsarticle", "article", "reportagenewsarticle", "analysisnewsarticle", "liveblogposting"} and _has_substantive_article_identity(raw):
         return "ARTICLE_DETAIL"
     if raw.get("links") and not raw.get("published_at") and len(raw.get("links") or []) >= 2:
         return "LISTING_PAGE"
-    if raw.get("title") and raw.get("text") and raw.get("published_at"):
+    if raw.get("title") and raw.get("published_at") and (
+        _has_substantive_article_identity(raw)
+        or (not action.get("discovery_only") and not types and bool(raw.get("text") or raw.get("extracted_text")))
+    ):
         return "ARTICLE_DETAIL"
     return "UNKNOWN_PAGE_TYPE"
 
@@ -465,6 +521,10 @@ def _link_records(raw: dict) -> list[dict]:
     for position, item in enumerate(values):
         if isinstance(item, dict):
             url, label = item.get("url") or item.get("href"), item.get("text") or item.get("title") or ""
+            # Image anchors often precede the title anchor for the same URL.
+            # Use the independently parsed literal title, never the URL slug.
+            if str(label).casefold() in {"", "read more", "lire la suite", "اقرأ المزيد", "المزيد"} and isinstance(item.get("publication_link"), dict):
+                label = item["publication_link"].get("label") or ""
             surrounding = item.get("surrounding_text") or item.get("context") or ""
             section = item.get("section") or item.get("section_name")
         elif isinstance(item, (tuple, list)) and len(item) >= 2:
@@ -473,9 +533,15 @@ def _link_records(raw: dict) -> list[dict]:
         else:
             url, label = str(item), ""
             surrounding, section = "", None
-        if not isinstance(url, str) or not url.startswith("https://"):
+        if not isinstance(url, str):
             continue
-        canonical = normalize_url(url)
+        url = urljoin(str(raw.get("canonical_url") or raw.get("url") or ""), url.strip())
+        if not url.startswith("https://"):
+            continue
+        # A bound publication candidate carries an exact request destination.
+        # Normalized identities may deduplicate, but must not rewrite transport.
+        assessment = item.get("publication_link") if isinstance(item, dict) else None
+        canonical = url if isinstance(assessment, dict) and assessment.get("url") == url else normalize_url(url)
         if canonical in seen:
             continue
         seen.add(canonical)
@@ -484,6 +550,8 @@ def _link_records(raw: dict) -> list[dict]:
             "href": canonical, "anchor_text": str(label).strip(),
             "surrounding_text": str(surrounding or "").strip(),
             "link_position": position, "section": section,
+            "listing_date": item.get("listing_date") if isinstance(item, dict) else None,
+            "publication_link": item.get("publication_link") if isinstance(item, dict) else None,
             "target_domain": (parsed.hostname or "").casefold(),
         })
     return items
@@ -501,10 +569,23 @@ def _possible_date(text: str) -> str | None:
     direct = next((group for group in match.groups() if group), None)
     if not direct or re.fullmatch(r"20\d{2}", direct):
         return direct
+    if re.fullmatch(r"20\d{2}[-/]\d{1,2}[-/]\d{1,2}", direct):
+        try:
+            from datetime import date
+            year, month, day = (int(part) for part in re.split(r"[-/]", direct))
+            return date(year, month, day).isoformat()
+        except ValueError:
+            return None
     day, month, year = re.match(r"(\d{1,2})\s+([A-Za-zÀ-ÿ]{2,12})\.?\s+(20\d{2})", direct, flags=re.I).groups()
-    months = {"jan":1,"janv":1,"january":1,"févr":2,"fevr":2,"feb":2,"february":2,"mars":3,"mar":3,"march":3,"avr":4,"apr":4,"april":4,"mai":5,"may":5,"juin":6,"jun":6,"june":6,"juil":7,"jul":7,"july":7,"août":8,"aout":8,"aug":8,"august":8,"sept":9,"sep":9,"september":9,"oct":10,"october":10,"nov":11,"november":11,"déc":12,"dec":12,"december":12}
+    months = {"jan":1,"janv":1,"january":1,"févr":2,"fevr":2,"fév":2,"fev":2,"feb":2,"february":2,"mars":3,"mar":3,"march":3,"avr":4,"apr":4,"april":4,"mai":5,"may":5,"juin":6,"jun":6,"june":6,"juil":7,"jul":7,"july":7,"août":8,"aout":8,"aug":8,"august":8,"sept":9,"sep":9,"september":9,"oct":10,"october":10,"nov":11,"november":11,"déc":12,"dec":12,"december":12}
     month_number = months.get(month.casefold().rstrip("."))
-    return f"{year}-{month_number:02d}-{int(day):02d}" if month_number else direct
+    if not month_number:
+        return None
+    try:
+        from datetime import date
+        return date(int(year), month_number, int(day)).isoformat()
+    except ValueError:
+        return None
 
 
 def _artifact_family_for_link(label: str, url: str, expected: str | None) -> tuple[str | None, str]:
@@ -537,7 +618,7 @@ def _service_target_type(label: str, url: str) -> str:
     return "UNRELATED_LINK"
 
 
-def extract_listing_child_links(raw: dict, *, semantic_target: str | None, edition_date: str | None, maximum: int = 8, expected_artifact_family: str | None = None, anchors: object = None) -> list[dict]:
+def extract_listing_child_links(raw: dict, *, semantic_target: str | None, edition_date: str | None, maximum: int = 8, expected_artifact_family: str | None = None, anchors: object = None, substantive_html_only: bool = False) -> list[dict]:
     """Extract and rank only a bounded set of likely detail/artifact links."""
     parent = normalize_url(str(raw.get("canonical_url") or raw.get("url") or ""))
     parent_host = urlsplit(parent).hostname or ""
@@ -547,6 +628,13 @@ def extract_listing_child_links(raw: dict, *, semantic_target: str | None, editi
     anchor_text = " ".join(str(item or "") for item in (anchors or []))
     for record in _link_records(raw):
         url, label = record["href"], record["anchor_text"]
+        from dragon.publication_navigation import excluded_link_type
+        link_assessment = record.get("publication_link") or {}
+        if substantive_html_only and (link_assessment.get("page_type") != "SUBSTANTIVE_PUBLICATION" or link_assessment.get("resource_type") != "HTML"):
+            continue
+        link_type = link_assessment.get("page_type") or excluded_link_type(url, label)
+        if link_type and link_type not in {"UNKNOWN_PAGE_TYPE", "SUBSTANTIVE_PUBLICATION"}:
+            continue
         host = urlsplit(url).hostname or ""
         path = urlsplit(url).path.casefold()
         if url == parent or label.casefold() in _NAVIGATION_NOISE or path in {"", "/"}:
@@ -559,12 +647,16 @@ def extract_listing_child_links(raw: dict, *, semantic_target: str | None, editi
         haystack = f"{label} {record.get('surrounding_text') or ''} {url}".casefold()
         score = 0
         reasons = []
-        overlap = sum(marker.casefold() in haystack for marker in markers)
+        overlap = sum(marker.casefold() in f"{label} {record.get('surrounding_text') or ''} {path}".casefold() for marker in markers)
         if overlap:
             score += min(6, overlap * 2); reasons.append("SEMANTIC_FUNCTION_MATCH")
         if re.search(r"\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}\s+[A-Za-zÀ-ÿ]+\.?\s+\d{4}", label):
             score += 2; reasons.append("DATE_SIGNAL")
-        candidate_date = _possible_date(f"{label} {record.get('surrounding_text')}")
+        date_signal = record.get("listing_date") or {}
+        candidate_date = date_signal.get("normalized") or _possible_date(label)
+        # A bare year/range is a reporting period, not a publication date.
+        if candidate_date and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", candidate_date):
+            candidate_date = None
         if candidate_date and edition_date and candidate_date[:4] == str(edition_date)[:4]:
             score += 2; reasons.append("EDITION_YEAR_SIGNAL")
         if edition_date and str(edition_date)[:7] in label:
@@ -593,19 +685,50 @@ def extract_listing_child_links(raw: dict, *, semantic_target: str | None, editi
             "score": score, "reasons": reasons, "host": host,
             "parent_url": parent, "navigation_depth": 2,
             "page_type": "UNKNOWN_PAGE_TYPE", "discovery_only": True,
+            "publication_link": link_assessment,
             "href": url, "anchor_text": label, "surrounding_text": record.get("surrounding_text") or "",
             "link_position": record.get("link_position"), "section": record.get("section"),
             "target_domain": host, "same_domain": host == parent_host or host.endswith("." + parent_host),
             "file_extension": extension, "possible_document_type": family,
             "candidate_type": target_type,
             "possible_date": candidate_date,
+            "date_provenance": date_signal or {"source": "ANCHOR_DATE_HINT", "kind": "UNSPECIFIED_DATE_HINT"},
+            "reporting_period_hint": re.findall(r"\b20\d{2}(?:[-–]20\d{2})?\b", label),
+            "semantic_relevance": overlap,
+            "anchor_relevance": bool(anchor_text and any(token.casefold() in haystack for token in re.findall(r"[\w\u0600-\u06ff]{4,}", anchor_text))),
             "possible_reference_number": next((re.sub(r"^\s*(?:N°|No\.?|REF|رقم)\s*", "", value, flags=re.I) for value in re.findall(r"\b(?:N°|No\.?|REF|رقم)\s*[-:/A-Za-z0-9]+", f"{label} {record.get('surrounding_text')}", flags=re.I)), None),
             "candidate_class": candidate_class,
             "current_window_signal": "STALE" if stale else "UNKNOWN",
         })
-    candidates.sort(key=lambda item: (0 if item.get("candidate_class") == "EXACT_ARTIFACT_MATCH" else 1 if item.get("candidate_class") == "STRONG_ARTIFACT_CANDIDATE" else 2, 0 if item.get("current_window_signal") != "STALE" else 1, -item["score"], item["url"]))
+    # Semantic/explicit need relevance dominates date; freshness orders relevant
+    # items before artifact-strength tie breaks. Unknown dates stay eligible.
+    candidates.sort(key=lambda item: (
+        -int(not target and item["publication_link"].get("page_type") == "SUBSTANTIVE_PUBLICATION"),
+        -int(item["anchor_relevance"]), -int(bool(item["semantic_relevance"])),
+        -int(item["publication_link"].get("page_type") == "SUBSTANTIVE_PUBLICATION"),
+        0 if item.get("possible_date") and edition_date and item["possible_date"] <= edition_date and item["date_provenance"].get("kind") == "LISTING_ITEM_DATE" else 1,
+        -(int(item["possible_date"].replace("-", "")) if item.get("possible_date") and edition_date and item["possible_date"] <= edition_date else 0),
+        -item["score"], item["url"]))
     return candidates[:maximum]
 
 
-def select_listing_child_link(raw: dict, *, semantic_target: str | None, edition_date: str | None, expected_artifact_family: str | None = None, anchors: object = None) -> dict | None:
-    return (extract_listing_child_links(raw, semantic_target=semantic_target, edition_date=edition_date, maximum=1, expected_artifact_family=expected_artifact_family, anchors=anchors) or [None])[0]
+def select_listing_child_link(raw: dict, *, semantic_target: str | None, edition_date: str | None, expected_artifact_family: str | None = None, anchors: object = None, substantive_html_only: bool = False) -> dict | None:
+    return (extract_listing_child_links(raw, semantic_target=semantic_target, edition_date=edition_date, maximum=1, expected_artifact_family=expected_artifact_family, anchors=anchors, substantive_html_only=substantive_html_only) or [None])[0]
+
+
+def document_attachment_candidates(raw: dict, *, expected_artifact_family: str | None) -> list[dict]:
+    """Rank same-host PDF attachments separately from site navigation links.
+
+    These are acquisition candidates only. URL authorization and qualification
+    still run at dispatch and after extraction respectively.
+    """
+    if not expected_artifact_family:
+        return []
+    host = urlsplit(str(raw.get("canonical_url") or raw.get("url") or "")).hostname
+    links = [item for item in _link_records(raw)
+             if urlsplit(item["href"]).hostname == host
+             and urlsplit(item["href"]).scheme == "https"
+             and urlsplit(item["href"]).path.casefold().endswith(".pdf")]
+    page = {**raw, "links": [{"url": item["href"], "text": item["anchor_text"]} for item in links]}
+    return extract_listing_child_links(page, semantic_target=None, edition_date=None,
+                                      expected_artifact_family=expected_artifact_family)

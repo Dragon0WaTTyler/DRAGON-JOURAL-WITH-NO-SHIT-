@@ -38,6 +38,10 @@ _ARABIC_DEADLINE_PATTERN = re.compile(
 
 
 def _date_value(value: object) -> str | None:
+    if isinstance(value, dict):
+        if value.get("precision") == "CONFLICT" or value.get("kind") == "MODIFIED" or value.get("source") == "MODIFIED_DATE_ONLY":
+            return None
+        value = value.get("normalized") or value.get("value")
     text = str(value or "").strip()
     match = re.search(r"(\d{4}-\d{2}-\d{2})", text)
     if match:

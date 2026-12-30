@@ -83,7 +83,7 @@ def test_bylined_secondary_or_wire_article_cannot_use_self_attestation_path():
     _, action = _action(function="ACCOUNTABILITY")
     action["source_route"] = _court_route()
     secondary = _court_article(url="https://independent.fixture/court", article_metadata={"publisher": {"name": "Independent", "canonical_domain": "independent.fixture"}, "jsonld_article_types": ["NewsArticle"]})
-    assert resolve_exact_source_role(secondary, action, {"state": "CONCRETE_EVENT", "actor": "Court of Accounts", "action": "participated"})["source_class"] == "independent"
+    assert resolve_exact_source_role(secondary, action, {"state": "CONCRETE_EVENT", "actor": "Court of Accounts", "action": "participated"})["source_class"] == "unknown"
     wire = _court_article(article_attribution={"author_byline": "Desk", "article_origin_state": "WIRE_REPUBLICATION", "wire_credit": "MAP"})
     assert resolve_exact_source_role(wire, action, {"state": "CONCRETE_EVENT", "actor": "Court of Accounts", "action": "participated"})["source_class"] == "unknown"
 
@@ -99,7 +99,7 @@ def test_page_metadata_publisher_profile_alone_cannot_self_upgrade_a_newsroom():
         },
     )
     resolved = resolve_exact_source_role(raw, action, {"state": "CONCRETE_EVENT", "actor": "Court of Accounts", "action": "participated"})
-    assert resolved["source_class"] == "independent"
+    assert resolved["source_class"] == "unknown"
 
 
 def test_navigation_page_is_not_first_party_claim_specific_evidence():
@@ -117,7 +117,7 @@ def _future_parent(url="https://secondary.fixture/story", homepage="https://moua
         "url": url, "canonical_url": url,
         "title": "Ministry of Transport launches Mouakaba service",
         "claim": "Ministry of Transport launches Mouakaba service",
-        "text": "The Ministry of Transport and Logistics announced Mouakaba transport service. Applications begin 2099-01-04. " * 5,
+        "text": "Ministry of Transport launches Mouakaba service. The Ministry of Transport and Logistics announced Mouakaba transport service. Applications begin 2099-01-04. " * 5,
         "links": [{"url": homepage, "text": "Mouakaba official platform"}],
         "published_at": "2099-01-01", "fetch_status": "FETCHED", "content_hash": "a" * 64,
         "source_class": "unknown", "publisher": "Secondary Fixture",

@@ -24,6 +24,7 @@ def _action(**overrides):
         "recovery_need_id": "BREADTH:accountability_and_service:1",
         "originating_recovery_need_id": "BREADTH:accountability_and_service:1",
         "recovery_mode": "DISCOVER_NEW_EVENT_FOR_SEMANTIC_NEED",
+        "source_route": {"url": "https://authority.gov.ma/notices/", "origin": "authority.gov.ma", "name": "Authority", "role": "PRIMARY", "authority_class": "PRIMARY_ORIGINAL", "discovery_only": False},
         "event_context": {"research_date": EDITION, "topic_terms": ["accountability"]},
         "provenance_requirements": {"required_role": None, "must_be_distinct_event": True},
     }

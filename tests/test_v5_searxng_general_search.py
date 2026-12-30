@@ -76,6 +76,87 @@ def test_searxng_preserves_raw_parsed_and_filtered_counts() -> None:
     assert value[0]["backend_counts"] == {"raw_results": 3, "parsed_results": 1, "filtered_results": 2}
 
 
+def _searxng_fixture(body: bytes, *, content_type: str = "application/json", status: int = 200,
+                     maximum_results: int = 2, transport=None) -> SearxngSearchAdapter:
+    response_transport = transport or (lambda url, *_: FetchResponse(url, status, content_type, body))
+    return SearxngSearchAdapter(
+        adapter_id="searxng-fixture", base_url="https://search.example", timeout_seconds=2,
+        maximum_bytes=10_000, maximum_results=maximum_results, transport=response_transport,
+    )
+
+
+def test_searxng_empty_json_is_a_fail_closed_dead_end_with_counts() -> None:
+    result = _searxng_fixture(b'{"results":[]}').execute({"action_type": "SEARCH_DISCOVERY", "query": "fixture"})
+    assert result[0]["result_type"] == "DEAD_END"
+    assert result[0]["reason"] == "SEARXNG_NO_MATCHES"
+    assert result[0]["diagnostic"] == "BACKEND_EMPTY"
+    assert result[0]["backend_counts"] == {"raw_results": 0, "parsed_results": 0, "filtered_results": 0}
+
+
+def test_searxng_reports_bounded_upstream_engine_failure_codes() -> None:
+    body = b'{"results":[],"unresponsive_engines":[["brave","too many requests"],["slow","timeout"]]}'
+    result = _searxng_fixture(body).execute({"action_type": "SEARCH_DISCOVERY", "query": "fixture"})
+    assert result[0]["diagnostic"] == "UPSTREAM_ENGINES_UNRESPONSIVE"
+    assert result[0]["upstream_errors"] == [
+        {"engine": "brave", "failure_class": "RATE_LIMITED"},
+        {"engine": "slow", "failure_class": "TIMEOUT"},
+    ]
+
+
+def test_searxng_rejects_http_200_html_instead_of_json() -> None:
+    result = _searxng_fixture(b"<html>proxy error</html>", content_type="text/html").execute(
+        {"action_type": "SEARCH_DISCOVERY", "query": "fixture"}
+    )
+    assert result[0]["reason"] == "SEARXNG_RESPONSE_INVALID"
+    assert result[0]["diagnostic"] == "CONTENT_TYPE_UNEXPECTED"
+
+
+def test_searxng_rejects_malformed_json() -> None:
+    result = _searxng_fixture(b'{"results":').execute({"action_type": "SEARCH_DISCOVERY", "query": "fixture"})
+    assert result[0]["reason"] == "SEARXNG_RESPONSE_INVALID"
+    assert result[0]["diagnostic"] == "JSON_MALFORMED"
+
+
+def test_searxng_accepts_missing_optional_fields_with_safe_defaults() -> None:
+    result = _searxng_fixture(b'{"results":[{"url":"https://example.org/item"}]}').execute(
+        {"action_type": "SEARCH_DISCOVERY", "query": "fixture"}
+    )
+    assert result[0]["result_type"] == "LEAD"
+    assert result[0]["title"] == "Untitled search result"
+    assert result[0]["claim"] == ""
+
+
+def test_searxng_duplicate_urls_are_deduplicated_by_discovery_chain() -> None:
+    body = b'{"results":[{"url":"https://example.org/item","title":"one"},{"url":"https://example.org/item","title":"duplicate"}]}'
+    adapter = _searxng_fixture(body)
+    result = DiscoveryAdapterChain([adapter]).execute({"action_type": "SEARCH_DISCOVERY", "query": "fixture"})
+    assert len(result) == 1
+    assert result[0]["canonical_url"] == "https://example.org/item"
+
+
+def test_searxng_filters_invalid_rows_before_filling_result_bound() -> None:
+    body = b'{"results":[{"title":"missing"},{"url":"ftp://example.org/bad"},{"url":"https://example.org/one"},{"url":"https://example.org/two"},{"url":"https://example.org/three"}]}'
+    result = _searxng_fixture(body, maximum_results=2).execute(
+        {"action_type": "SEARCH_DISCOVERY", "query": "fixture"}
+    )
+    assert [item["canonical_url"] for item in result] == [
+        "https://example.org/one", "https://example.org/two",
+    ]
+    assert [item["search_result"]["rank"] for item in result] == [3, 4]
+    assert result[0]["backend_counts"] == {"raw_results": 5, "parsed_results": 2, "filtered_results": 2}
+
+
+@pytest.mark.parametrize("failure", [TimeoutError("fixture timeout"), OSError("fixture connection failure")])
+def test_searxng_timeout_and_connection_failure_fail_closed(failure: Exception) -> None:
+    def fail_transport(*_args):
+        raise failure
+    result = _searxng_fixture(b"", transport=fail_transport).execute(
+        {"action_type": "SEARCH_DISCOVERY", "query": "fixture"}
+    )
+    assert result[0]["reason"] == "SEARCH_BACKEND_UNAVAILABLE"
+    assert result[0]["backend_counts"] == {"raw_results": 0, "parsed_results": 0, "filtered_results": 0}
+
+
 def test_unavailable_searxng_uses_bounded_rss_fallback_without_promoting_search_metadata() -> None:
     need = {
         "need_id": "independent", "candidate_id": "weak", "kind": "FIND_INDEPENDENT_CORROBORATION", "max_attempts": 1,

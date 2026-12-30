@@ -19,6 +19,13 @@ V5 is the authoritative implementation target.
 The five-job V4 runtime is a retained migration fallback, not the future design.
 Repository reconciliation does not activate production or retire those jobs.
 
+Cloud development uses the [reconciled source guide](docs/CODEX-CLOUD-MIGRATION.md).
+The [reconciliation record](docs/CLOUD-SOURCE-RECONCILIATION-2026-12-12.md)
+maps migration additions onto the newer history. The
+[canonical roadmap](docs/PRODUCTION-TO-EVOLUTION-STATUS.md) and
+[Cover Director integration](docs/COVER-SKILL-INTEGRATION.md) retain the
+Windows production boundary. Production remains **PRODUCTION_BLOCKED**.
+
 # Current Project Status
 
 Status vocabulary: **DESIGN LOCKED** = agreed target; **IMPLEMENTED** = code
@@ -452,3 +459,11 @@ Those contracts survive only for legacy runs/fallback until production cutover.
 must not compete with V5 as the future contract or be rewritten into Arabic
 retroactively. See the reconciliation report's occurrence classification for
 the current/legacy/historical/fixture boundaries.
+
+## Source continuity
+
+See [the December reconciliation](docs/RECONCILIATION-2026-12-29.md),
+[development and publication checks](docs/REPOSITORY-SYNC.md) and
+[historical project decisions](PROJECT_HISTORY.md). Use the fetched remote
+baseline specified in the workflow. Private acceptance inputs and encrypted
+transfers are restored separately. Production remains blocked.

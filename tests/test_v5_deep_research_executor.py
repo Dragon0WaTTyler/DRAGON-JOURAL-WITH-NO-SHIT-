@@ -402,7 +402,7 @@ def test_followup_fetch_inspects_rss_leads_within_the_reserved_lead_budget() -> 
     fetched = next(item for item in execution["observations"] if item["provenance"]["action_id"] in {
         action["action_id"] for action in execution["actions"] if action["action_type"] == "FETCH_URL"
     })
-    assert fetched["observation_class"] == "POTENTIAL_EVIDENCE"
+    assert fetched["observation_class"] == "DEAD_END"
     assert fetched["verification_status"] == "EXTRACTED_NOT_VERIFIED"
     assert fetched["publication_evidence"] is False
     assert execution["budget_consumed"]["lead_followups"] >= 1
@@ -423,12 +423,27 @@ def test_yield_report_marks_dead_ends_as_non_useful_and_exposes_zero_yield_branc
 
 
 def test_function_metrics_expose_first_party_discovery_and_context_selection() -> None:
+    context = {
+        "text": "active national election process", "candidate_id": "ACCOUNTABILITY-CANDIDATE",
+        "event_id": "EVT-ACCOUNTABILITY", "originating_desk": "investigations",
+        "target_function": "ACCOUNTABILITY", "compatibility_result": "COMPATIBLE",
+        "compatibility_reason": "Fixture has a function-specific candidate match.",
+        "provenance": "SELECTED_CANDIDATE_FUNCTION_MATCH", "planning_only": True,
+    }
+    decision = {
+        "target_function": "ACCOUNTABILITY", "compatibility_result": "COMPATIBLE",
+        "chosen_context": context,
+        "candidates_considered": [{
+            "candidate_id": context["candidate_id"], "originating_desk": context["originating_desk"],
+            "compatibility_result": "COMPATIBLE", "compatibility_reason": context["compatibility_reason"],
+        }],
+    }
     need = {
         "need_id": "BREADTH:accountability_and_service:1",
         "kind": "NEED_ACCOUNTABILITY_AND_SERVICE",
         "recovery_mode": "DISCOVER_NEW_EVENT_FOR_SEMANTIC_NEED",
         "target_editorial_function": "ACCOUNTABILITY",
-        "query_context": {"research_date": "2026-09-13", "current_process_context": "active national election process"},
+        "query_context": {"research_date": "2026-09-13", "current_process_context": context, "current_process_context_decision": decision},
         "search_constraints": {"configured_source_routes": []},
         "event_acquisition_plan": {"target_editorial_function": "ACCOUNTABILITY"},
     }
@@ -458,7 +473,7 @@ def test_duplicate_url_and_known_event_are_rejected() -> None:
     job["executor_state"] = {"search_actions": 0, "fetches": 0, "seen_urls": ["https://news.example/item"], "seen_origins": []}
     execution = execute_research_round(job, FixtureResearchAdapter({"SEARCH_DISCOVERY": [_result("https://news.example/item", "independent")]}), CONFIG)
     assert execution["observations"][0]["observation_class"] == "DUPLICATE"
-    assert execution["job"]["stop_condition"] == "NO_BETTER_SOURCES"
+    assert execution["job"]["stop_condition"] == "RESEARCH_ACTIONS_UNRESOLVED"
     fresh = _job()
     execution = execute_research_round(fresh, FixtureResearchAdapter({"SEARCH_DISCOVERY": [_result("https://new.example/item", "independent", event_id="EVT-KNOWN")]}), CONFIG, known_event_ids=["EVT-KNOWN"])
     assert execution["observations"][0]["observation_class"] == "DUPLICATE"
@@ -510,7 +525,7 @@ def test_repeated_executor_material_stops_the_next_branch_round() -> None:
     first = execute_research_round(_job(), FixtureResearchAdapter({"SEARCH_DISCOVERY": [_result("https://repeat.example/item")]}), CONFIG)
     second = execute_research_round(first["job"], FixtureResearchAdapter({"SEARCH_DISCOVERY": [_result("https://repeat.example/item")]}), CONFIG)
     assert all(item["observation_class"] == "DUPLICATE" for item in second["observations"])
-    assert second["job"]["stop_condition"] == "NO_BETTER_SOURCES"
+    assert second["job"]["stop_condition"] == "RESEARCH_ACTIONS_UNRESOLVED"
 
 
 def test_context_compression_keeps_open_questions_visible() -> None:
@@ -527,6 +542,21 @@ def test_recovery_role_needs_execute_as_specific_actions() -> None:
     actions = plan_research_actions(_job(needs=[primary_need, independent_need]), CONFIG)
     assert {item["action_type"] for item in actions} == {"RECOVER_PRIMARY_SOURCE", "RECOVER_INDEPENDENT_SOURCE"}
     assert all(item["priority_class"] == "P0_BLOCKING_EVIDENCE" for item in actions)
+
+
+def test_candidate_recovery_claim_cannot_be_replaced_by_strategy_claim() -> None:
+    need = {"need_id": "i", "candidate_id": "c", "kind": "FIND_INDEPENDENT_CORROBORATION",
+            "publication_critical_claim": "The authority published its audit", "max_attempts": 1}
+    job = _job(needs=[need])
+    action = create_research_action(job, job["branches"][0], recovery_need=need,
+        query_strategy={"action_type": "FETCH_URL", "target": "https://example.org/article",
+                        "requested_claim": {"text": "An unrelated event"}})
+    assert action["requested_claim"] == {"text": "The authority published its audit"}
+    need.pop("publication_critical_claim")
+    unscoped = create_research_action(job, job["branches"][0], recovery_need=need,
+        query_strategy={"action_type": "FETCH_URL", "target": "https://example.org/article",
+                        "requested_claim": {"text": "An unrelated event"}})
+    assert unscoped["requested_claim"] is None
 
 
 def test_recovery_need_execution_records_attempt_and_structured_output() -> None:
@@ -664,8 +694,8 @@ def test_no_news_requires_terminal_executor_effort() -> None:
     job = _job(budget="QUICK")
     assert derive_research_outcome(job) == "CONTINUE_RESEARCH"
     execution = execute_research_round(job, FixtureResearchAdapter({"SEARCH_DISCOVERY": []}), CONFIG)
-    assert execution["job"]["stop_condition"] == "NO_BETTER_SOURCES"
-    assert derive_research_outcome(execution["job"]) == "NO_NEWS"
+    assert execution["job"]["stop_condition"] == "RESEARCH_ACTIONS_UNRESOLVED"
+    assert derive_research_outcome(execution["job"]) == "RESEARCH_BLOCKED"
 
 
 def test_science_results_remain_subject_to_strict_policy_and_disabled_boundaries() -> None:
@@ -751,7 +781,10 @@ def test_representative_insufficient_to_ready_replay_and_article_gate() -> None:
     need = next(item for item in initial["needs"] if item["candidate_id"] == candidate["id"])
     job = _job(needs=[need])
     fixture = json.loads((ROOT / "tests" / "fixtures" / "deep-research-executor-insufficient-ready.json").read_text(encoding="utf-8"))
-    execution = execute_research_round(job, FixtureResearchAdapter(fixture["executor_responses"]), CONFIG)
+    exact = fixture["executor_responses"]["RECOVER_INDEPENDENT_SOURCE"]
+    action = create_research_action(job, job["branches"][0], recovery_need=need,
+        query_strategy={"action_type": "FETCH_URL", "target": exact[0]["url"], "intent": "FIXTURE_EXACT"})
+    execution = execute_research_round(job, FixtureResearchAdapter({"FETCH_URL": exact}), CONFIG, actions=[action])
     assert execution["source_packet_patch"]["candidate_evidence_updates"]
     replay = replay_recovery_after_execution(packet, execution, coverage, readiness)
     assert replay["source_intelligence"]["status"] == fixture["expected"]["source_intelligence"]
@@ -760,7 +793,7 @@ def test_representative_insufficient_to_ready_replay_and_article_gate() -> None:
     assert replay["article_generation_allowed"] is fixture["expected"]["article_generation_allowed"]
 
 
-def test_exact_page_followup_promotion_closes_recovery_without_fixture_verified_marker() -> None:
+def test_unsubstantiated_independent_label_does_not_close_recovery() -> None:
     packet = _otherwise_sufficient_packet()
     front = next(item for item in packet["sections"] if item["section_id"] == "front")
     candidate = front["candidates"][0]
@@ -783,10 +816,10 @@ def test_exact_page_followup_promotion_closes_recovery_without_fixture_verified_
     })
     adapter.follow_discovery_leads = True
     execution = execute_research_round(job, adapter, CONFIG, actions=[action])
-    assert any(item["verification_status"] == "VALIDATED_EVIDENCE" for item in execution["observations"])
+    assert not any(item["verification_status"] == "VALIDATED_EVIDENCE" for item in execution["observations"])
     replay = replay_recovery_after_execution(packet, execution, coverage, readiness)
-    assert replay["status"] == "READY"
-    assert replay["article_generation_allowed"] is True
+    assert replay["status"] == "RESEARCH_GAPS_REMAIN"
+    assert replay["article_generation_allowed"] is False
 
 
 def test_unresolved_recovery_keeps_article_generation_blocked() -> None:
@@ -915,6 +948,7 @@ def test_unknown_article_event_lead_triggers_alternative_coverage_before_promoti
             "fetch_status": "FETCHED", "content_hash": ("a" if source_class == "unknown" else "b" if source_class == "official" else "c") * 64,
             "source_class": source_class, "claim": "The Ministry signs a public transport agreement.", "event_id": "EVT-TRANSPORT-NEW",
             "article_metadata": {"title_state": "TITLE_RESOLVED", "publisher": {"name": publisher, "state": "PUBLISHER_RESOLVED_ARTICLE_ROLE_PENDING" if publisher else "PUBLISHER_UNRESOLVED"}},
+            "publisher_profile": {"canonical_domain": "official.example", "canonical_publisher_name": "Ministry", "identity_state": "PUBLISHER_PROFILE_RESOLVED", "identity_provenance": "CONFIGURED_AUTHORITY_RESOLUTION"} if source_class == "official" else {},
         }
 
     class FlowAdapter:
@@ -945,7 +979,7 @@ def test_unknown_article_event_lead_triggers_alternative_coverage_before_promoti
     assert len(execution["source_packet_patch"]["candidate_discoveries"]) == 1
     bundle = execution["source_packet_patch"]["event_bundles"][0]
     assert bundle["state"] == "EVENT_VALIDATED"
-    assert {item["role"] for item in bundle["source_roles"]} == {"PRIMARY", "INDEPENDENT"}
+    assert {item["role"] for item in bundle["source_roles"]} == {"PRIMARY"}
     attached = [item for item in execution["observations"] if item.get("provenance", {}).get("originating_event_lead_id") == event_lead_id]
     assert len(attached) >= 2
     replay = replay_event_bundles_from_snapshot(execution["observation_snapshot"])
@@ -1013,12 +1047,26 @@ def test_first_party_document_is_primary_only_for_its_direct_signing_claim() -> 
         "url": "https://institution-alpha.example/releases/agreement", "title": "Institution Alpha signed agreement X",
         "text": "Institution Alpha signed agreement X with its counterpart. " * 8,
         "article_metadata": {"publisher": {"name": "Institution Alpha"}, "signals": {"html_title": "Institution Alpha institutional portal"}, "jsonld_article_types": []},
-        "publisher_profile": {"canonical_domain": "institution-alpha.example", "canonical_publisher_name": "Institution Alpha", "identity_state": "PUBLISHER_PROFILE_RESOLVED"},
+        "publisher_profile": {"canonical_domain": "institution-alpha.example", "canonical_publisher_name": "Institution Alpha", "identity_state": "PUBLISHER_PROFILE_RESOLVED", "identity_provenance": "CONFIGURED_AUTHORITY_RESOLUTION"},
     }
     resolved = resolve_exact_source_role(raw, action, skeleton)
     assert resolved["source_class"] == "primary"
     assert resolved["publisher_event_relation"] == "PUBLISHER_IS_EVENT_ACTOR"
     assert resolved["document_type"] == "SIGNED_DOCUMENT"
+
+
+def test_page_metadata_or_narrow_subdomain_cannot_verify_a_primary_publisher() -> None:
+    action = _job().get("branches")[0]
+    raw = {
+        "url": "https://institution-alpha.example/releases/agreement", "title": "Institution Alpha signed agreement X",
+        "text": "Institution Alpha signed agreement X with its counterpart. " * 8,
+        "article_metadata": {"publisher": {"name": "Institution Alpha"}},
+        "publisher_profile": {"canonical_domain": "institution-alpha.example", "canonical_publisher_name": "Institution Alpha", "identity_state": "PUBLISHER_PROFILE_RESOLVED", "identity_provenance": "PAGE_METADATA_ONLY"},
+    }
+    skeleton = {"state": "CONCRETE_EVENT", "actor": "Institution Alpha", "action": "sign"}
+    assert resolve_exact_source_role(raw, action, skeleton)["reason"] == "PRIMARY_INSTITUTION_IDENTITY_NOT_VERIFIED"
+    raw["publisher_profile"].update(canonical_domain="sub.institution-alpha.example", identity_provenance="CONFIGURED_AUTHORITY_RESOLUTION")
+    assert resolve_exact_source_role(raw, action, skeleton)["reason"] == "PRIMARY_INSTITUTION_IDENTITY_NOT_VERIFIED"
 
 
 def test_newsroom_and_wire_lineage_do_not_become_primary_or_independent_automatically() -> None:
@@ -1030,7 +1078,7 @@ def test_newsroom_and_wire_lineage_do_not_become_primary_or_independent_automati
         "publisher_profile": {"canonical_domain": "news.example"},
         "article_attribution": {"author_byline": "Reporter", "article_origin_state": "ORIGINAL_UNKNOWN"},
     }
-    assert resolve_exact_source_role(newsroom, action, skeleton)["source_class"] == "independent"
+    assert resolve_exact_source_role(newsroom, action, skeleton)["source_class"] == "unknown"
     wire = {**newsroom, "article_attribution": {"author_byline": "Reporter", "wire_credit": "AFP", "article_origin_state": "WIRE_REPUBLICATION"}}
     resolved_wire = resolve_exact_source_role(wire, action, skeleton)
     assert resolved_wire["source_class"] == "unknown"
@@ -1042,7 +1090,7 @@ def test_profile_aliases_support_cross_language_organization_identity_without_fu
     raw = {
         "url": "https://authority.example/a", "title": "Authority signs an agreement", "text": "Authority signs an agreement with a counterpart. " * 10,
         "article_metadata": {"publisher": {"name": "National Integrity Authority"}, "signals": {"html_title": "Authority official portal"}, "jsonld_article_types": []},
-        "publisher_profile": {"canonical_domain": "authority.example", "known_aliases": ["هيئة النزاهة", "NIA"]},
+        "publisher_profile": {"canonical_domain": "authority.example", "known_aliases": ["هيئة النزاهة", "NIA"], "identity_state": "PUBLISHER_PROFILE_RESOLVED", "identity_provenance": "CONFIGURED_AUTHORITY_RESOLUTION"},
     }
     matched = resolve_exact_source_role(raw, action, {"state": "CONCRETE_EVENT", "actor": "هيئة النزاهة توقع اتفاقا", "action": "sign"})
     assert matched["source_class"] == "primary"
@@ -1088,7 +1136,7 @@ def test_primary_status_does_not_convert_prediction_or_audit_finding_into_broade
     raw = {
         "url": "https://institution-alpha.example/a", "title": "Institution Alpha announces policy", "text": "Institution Alpha announces policy that may create economic benefit. " * 10,
         "article_metadata": {"publisher": {"name": "Institution Alpha"}, "signals": {"html_title": "Institution Alpha official statement"}, "jsonld_article_types": []},
-        "publisher_profile": {"canonical_domain": "institution-alpha.example"},
+        "publisher_profile": {"canonical_domain": "institution-alpha.example", "canonical_publisher_name": "Institution Alpha", "identity_state": "PUBLISHER_PROFILE_RESOLVED", "identity_provenance": "CONFIGURED_AUTHORITY_RESOLUTION"},
     }
     policy = resolve_exact_source_role(raw, action, {"state": "CONCRETE_EVENT", "actor": "Institution Alpha", "action": "announce"})
     assert policy["source_class"] == "primary"

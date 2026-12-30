@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -228,12 +229,23 @@ def test_validated_independent_exact_page_can_close_p0() -> None:
     packet = _packet()
     job = _job_for(_state([need]), need["need_id"])
     action = plan_research_actions(job, CONFIG)[0]
+    # The configured index is discovery only. Exercise its exact article.
+    claim = "Meknes Tennis Cup opens registration"
+    url = "https://independent.example/meknes-tennis"
+    action["source_route"].update(authority_class="INDEPENDENT_REPORTING",
+                                  independent_reporting_capable=True, discovery_only=False)
+    action.update(action_type="FETCH_URL", target=url, discovery_only=False,
+                  requested_claim={"text": claim}, expected_result_type="EXTRACTED_SOURCE")
+    body = "Our reporter independently observed that " + claim + ".\n" + (
+        "The tournament office provided registration forms for eligible players in Meknes. " * 3)
     raw = {
-        "url": "https://independent.example/meknes-tennis", "title": "Meknes Tennis Cup",
-        "text": "Meknes Tennis Cup independently reported with sufficient direct supporting detail.",
-        "content_hash": "c" * 64, "fetch_status": "FETCHED", "source_class": "independent",
+        "url": url, "title": claim, "text": body, "published_at": "2026-09-12",
+        "content_hash": hashlib.sha256(body.encode()).hexdigest(), "fetch_status": "FETCHED",
+        "article_metadata": {"publisher": {"name": "Independent Journal"}, "jsonld_article_types": ["NewsArticle"]},
+        "article_attribution": {"author_byline": "Fixture Reporter", "article_origin_state": "ORIGINAL_UNKNOWN"},
     }
-    execution = execute_research_round(job, FixtureResearchAdapter({"FETCH_CONFIGURED_SOURCE": [raw]}), CONFIG, actions=[action])
+    execution = execute_research_round(job, FixtureResearchAdapter({"FETCH_URL": [raw]}), CONFIG, actions=[action])
+    assert execution["observations"][0]["source_class"] == "independent"
     replay = replay_recovery_after_execution(packet, execution, _coverage(), load_local_config(ROOT)["editorial_readiness"])
     assert not _has_sport_independent_gap(replay)
 

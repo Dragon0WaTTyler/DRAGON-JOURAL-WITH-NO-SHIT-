@@ -3,7 +3,7 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
-from dragon.source_intelligence import build_source_intelligence, normalize_url
+from dragon.source_intelligence import build_source_intelligence, normalize_url, mutually_linked_sources, shared_content_origin
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +25,22 @@ def test_url_normalization_removes_tracking_without_losing_query_identity() -> N
     assert normalize_url("HTTPS://Example.ORG:443/a//b?utm_source=x&id=7#part") == (
         "https://example.org/a/b?id=7"
     )
+
+
+def test_reciprocal_exact_links_leave_circular_origin_unresolved() -> None:
+    first = {"url": "https://one.example/a", "links": [{"url": "https://two.example/b?utm_source=one"}]}
+    second = {"url": "https://two.example/b", "links": [{"url": "https://one.example/a"}]}
+    assert mutually_linked_sources(first, second)
+    assert not mutually_linked_sources(first, {**second, "links": []})
+
+
+def test_reordered_similar_bodies_leave_origin_unresolved():
+    original = ("The Audit Authority issued the procurement oversight report for Meknes. The report identified contract review weaknesses, "
+                "incomplete records, and delayed publication of procurement results. It recommended stronger monitoring and a public response.")
+    rewritten = ("The Audit Authority published its Meknes procurement oversight report. The report identified delayed publication of "
+                 "procurement results, incomplete records and contract review weaknesses. It recommended a public response and stronger monitoring.")
+    assert shared_content_origin({"extracted_text": original}, {"extracted_text": rewritten}) == "HIGH_BODY_TOKEN_OVERLAP"
+    assert shared_content_origin({"extracted_text": "Short report on Meknes audit."}, {"extracted_text": "Short report on Meknes audit."}) is None
 
 
 def test_source_intelligence_preserves_lineage_and_detects_wire_duplicates() -> None:

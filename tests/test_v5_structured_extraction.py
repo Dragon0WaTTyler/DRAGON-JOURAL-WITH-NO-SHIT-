@@ -1,4 +1,5 @@
 from io import BytesIO
+import hashlib
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
@@ -28,10 +29,26 @@ def test_pdf_extraction_preserves_pages_metadata_and_nonverification() -> None:
         payload.getvalue(), content_type="application/pdf", source_url="https://example.org/report.pdf"
     )
     assert value["material_type"] == "PDF"
+    assert value["response_body_sha256"] == hashlib.sha256(payload.getvalue()).hexdigest()
     assert value["title"] == "Official report"
     assert len(value["sections"]) == 2
     assert value["links"] == ["https://example.org/data"]
     assert value["verification_status"] == "EXTRACTED_NOT_VERIFIED"
+
+
+def test_pdf_response_hash_distinguishes_original_bytes_from_extracted_text() -> None:
+    def document(title):
+        output = BytesIO()
+        writer = Canvas(output)
+        writer.setTitle(title)
+        writer.drawString(72, 760, "The same institutional text is present in both documents.")
+        writer.save()
+        return output.getvalue()
+    first, second = document("Edition A"), document("Edition B")
+    a = extract_structured_document(first, content_type="application/pdf", source_url="https://example.org/a.pdf")
+    b = extract_structured_document(second, content_type="application/pdf", source_url="https://example.org/b.pdf")
+    assert a["content_hash"] == b["content_hash"]
+    assert a["response_body_sha256"] != b["response_body_sha256"]
 
 
 def test_docx_extraction_preserves_paragraphs_and_table_rows() -> None:

@@ -212,6 +212,14 @@ pointer.
 
 ## 10. Cutover and acceptance
 
+Owner-initiated isolated research acceptance may use a separate bounded manual
+window under `docs/ISOLATED-ACCEPTANCE.md`. It requires exact-identity single-use
+owner authorization, separate provider authorization, fresh mandatory readiness
+and real-search checks, and contained hard-expiration enforcement. It never
+changes production scheduling, enables publication, grants automatic retries,
+or counts as production deadline/SLA acceptance. Production timing remains
+authoritative for production and its acceptance evidence.
+
 V5 is built beside V4, then proven with synthetic tests, one manual real edition,
 multiple unattended trials, artifact comparison, failure injection, and a full
 acceptance audit. External V4 schedules and competing GitHub production polling

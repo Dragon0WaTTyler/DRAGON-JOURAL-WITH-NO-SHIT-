@@ -18,6 +18,12 @@ from dragon.source_intelligence import build_source_intelligence
 from dragon.state import atomic_write_json, sha256_file
 
 
+# Version 2 retains source-specific requested claims and function/scope
+# decisions in dispatch actions. Version 1 comparisons predate these fields;
+# their missing semantic inputs cannot be normalized away for execution.
+ACTION_CONTRACT_VERSION = 2
+
+
 def replay_contract_isolation(bundle: Path, *, code_root: Path) -> dict:
     """Compare with the recorded failure, not rewrite its historical verdict.
 
@@ -84,7 +90,8 @@ def replay_contract_isolation(bundle: Path, *, code_root: Path) -> dict:
         for path in sorted((code_root / "dragon").glob("*.py"))}
     source_hashes["dragon_acceptance_bundle.py"] = sha256_file(code_root / "dragon_acceptance_bundle.py")
     verify_acceptance_bundle(bundle)
-    return {"schema_version": 1, "mode": "CURRENT_IMPLEMENTATION_CONTRACT_ISOLATION_COMPARISON",
+    return {"schema_version": 1, "action_contract_version": ACTION_CONTRACT_VERSION,
+        "mode": "CURRENT_IMPLEMENTATION_CONTRACT_ISOLATION_COMPARISON",
         "input_run_id": manifest["run_id"], "input_manifest_sha256": sha256_file(bundle / "manifest.json"),
         "input_raw_sha256": sha256_file(artifacts / "provider-research/research.raw.json"),
         "input_source_revision": manifest["source_git_revision"],
@@ -123,6 +130,7 @@ def preserve_contract_comparison(bundle: Path, *, code_root: Path, destination: 
             raise ValueError("existing comparison receipt changed; refusing overwrite")
         receipt = json.loads((report / "receipt.json").read_text(encoding="utf-8"))
         if (receipt.get("status") != "COMPLETE" or set(receipt.get("artifacts", {})) != {"comparison.json", "report.md"}
+            or receipt.get("action_contract_version") != first["action_contract_version"]
             or receipt.get("input_manifest_sha256") != first["input_manifest_sha256"]
             or receipt.get("comparison_revision") != first["comparison_revision"]
             or receipt.get("comparison_implementation_sha256") != implementation_digest):
@@ -175,6 +183,7 @@ def preserve_contract_comparison(bundle: Path, *, code_root: Path, destination: 
     (report / "report.md").write_text("\n".join(lines), encoding="utf-8")
     verify_acceptance_bundle(bundle)
     receipt = {"schema_version": 1, "status": "COMPLETE", "mode": first["mode"],
+        "action_contract_version": first["action_contract_version"],
         "input_run_id": first["input_run_id"], "input_manifest_sha256": first["input_manifest_sha256"],
         "input_raw_sha256": first["input_raw_sha256"], "comparison_revision": first["comparison_revision"],
         "comparison_implementation_sha256": implementation_digest, "deterministic_replays": 2,

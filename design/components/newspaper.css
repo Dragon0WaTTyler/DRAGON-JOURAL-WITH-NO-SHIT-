@@ -1,5 +1,5 @@
 /* component:masthead */
-.masthead { border-bottom: var(--rule-heavy) solid var(--dragon-red); margin-bottom: var(--space-md); }
+.masthead { border-bottom: var(--rule-heavy) solid var(--dragon-red); margin-bottom: var(--space-md); break-after: avoid; }
 .brand { font: 800 26pt Arial, sans-serif; letter-spacing: .08em; }
 /* component:section-bar */
 .section, .section-bar { color: var(--dragon-red); font-weight: 700; border-bottom: var(--rule-thin) solid var(--muted-rule); }

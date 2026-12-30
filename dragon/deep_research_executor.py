@@ -23,19 +23,20 @@ import yaml
 
 from dragon.deep_research import advance_research_job
 from dragon.discovery import DiscoveryError, default_transport, discover_rss, fetch_and_extract_source
-from dragon.discovery import assess_source_url
+from dragon.discovery import assess_source_url, normalize_source_metadata
 from dragon.evidence_validation import validate_exact_page
 from dragon.research_recovery import build_recovery_plan
-from dragon.source_intelligence import build_source_intelligence, normalize_url
+from dragon.source_intelligence import build_source_intelligence, normalize_url, shared_content_origin, mutually_linked_sources
 from dragon.source_coverage import need_source_family_policy, route_source_family
 from dragon.authority_routing import authority_artifact_preferences, authority_route_metadata, authority_capability_from_text, configured_artifact_family_for_route
 from dragon.publisher_profiles import PublisherProfileCache, publisher_profile_from_pages
 from dragon.evidence_policy import candidate_evidence_policy
 from dragon.hard_acquisition import HardAcquisition, core as acquisition_core, exact as acquisition_exact
 from dragon.editorial_functions import classify_event_functions, validated_function_names
+from dragon.hard_lane_scope import compare_candidate_to_strategy, strategy_scope
 from dragon.temporal_relevance import evaluate_temporal_relevance
 from dragon.institutional_navigation import (
-    classify_page_type, extract_listing_child_links, resolve_institution_identity,
+    classify_page_type, extract_listing_child_links, resolve_institution_identity, document_attachment_candidates,
     NAVIGATION_PAGE_TYPES, classify_navigation_type, select_listing_child_link, extract_outbound_link_candidates, extract_actor_attributions, detect_official_portal_republication,
 )
 from dragon.original_source_resolution import build_original_source_resolution, preferred_resolution_query, resolution_failure_for_observation
@@ -55,6 +56,12 @@ SEARCH_ACTIONS = {
     "RECOVER_INDEPENDENT_SOURCE", "FIND_DISTINCT_EVENT",
 }
 FETCH_ACTIONS = {"FETCH_URL", "FETCH_CONFIGURED_SOURCE", "FOLLOW_REFERENCE", "EXTRACT_DOCUMENT"}
+# Terminal for this exact acquisition attempt, not a global source verdict.
+# Transient HTTP/timeouts and supported dynamic extraction retain their existing
+# recovery contracts. SOURCE_HTTP_FAILED includes the transport's HTTP 402.
+TERMINAL_ACQUISITION_FAILURES = {
+    "HTTP_401", "HTTP_403", "HTTP_404", "HTTP_402", "TLS_FAILED", "SOURCE_HTTP_FAILED",
+}
 OBSERVATION_CLASSES = {
     "LEAD", "POTENTIAL_EVIDENCE", "CONTEXT", "CONTRADICTION", "DUPLICATE",
     "IRRELEVANT", "DEAD_END",
@@ -161,7 +168,24 @@ def _actor_first_query(observation: dict, action: dict, skeleton: dict) -> str:
     generic_actions = {"close", "open", "make", "take", "call", "calls", "safeguard", "ensure", "support"}
     if observed_action.casefold() in generic_actions or observed_action.casefold() not in text:
         observed_action = ""
-    process_hint = " ".join(str(context.get("current_process_context") or "").strip().split()[:2])
+    process_context = _validated_hard_lane_process_context(
+        context.get("current_process_context"), action.get("target_editorial_function"),
+        context.get("current_process_context_decision"),
+    )
+    scope_record = context.get("current_process_context_scope")
+    if process_context:
+        scope_result, _scope_reason = compare_candidate_to_strategy(
+            process_context.get("candidate_scope"),
+            scope_record.get("strategy_scope") if isinstance(scope_record, dict) else None,
+        )
+        if (
+            not isinstance(scope_record, dict)
+            or scope_record.get("scope_compatibility") != "COMPATIBLE"
+            or scope_record.get("context_used") is not True
+            or scope_result != "COMPATIBLE"
+        ):
+            process_context = None
+    process_hint = " ".join(str((process_context or {}).get("text") or "").strip().split()[:2])
     research_date = str(context.get("research_date") or skeleton.get("published_at") or "").strip()
     date_hint = research_date[:7] if len(research_date) >= 7 else research_date
     parts = [
@@ -638,7 +662,11 @@ def _query_words(values: list[object]) -> list[str]:
 
 
 def _research_month(need: dict, job: dict) -> str:
-    value = str(need.get("query_context", {}).get("research_date") or job.get("lead", {}).get("observed_at") or "")
+    context = need.get("query_context", {})
+    # Explicit historical target dates remain authoritative for that target.
+    value = str(context.get("research_date") or context.get("as_of_date")
+                or job.get("as_of_date") or job.get("research_date")
+                or job.get("lead", {}).get("observed_at") or "")
     return value[:7] if len(value) >= 7 else ""
 
 
@@ -786,6 +814,7 @@ def extract_event_skeleton(raw: dict, action: dict) -> dict:
     It intentionally answers only whether a concrete event appears present.
     It does not classify a publisher as independent or make evidence usable.
     """
+    raw = normalize_source_metadata(raw)
     metadata = raw.get("article_metadata") if isinstance(raw.get("article_metadata"), dict) else {}
     title = str(raw.get("title") or metadata.get("title") or "").strip()
     title_state = str(raw.get("title_state") or metadata.get("title_state") or ("TITLE_RESOLVED" if title else "TITLE_UNRESOLVED"))
@@ -813,7 +842,7 @@ def extract_event_skeleton(raw: dict, action: dict) -> dict:
         return {"state": "EVENT_OUTSIDE_WINDOW", "reason": temporal.get("rejection_reason") or "TEMPORAL_RELEVANCE_UNRESOLVED", "title": title, "published_at": published_at, "temporal_relevance": temporal}
     subject = " ".join((title, text[:1600]))
     lowered = subject.casefold()
-    subject_words = set(_query_words([subject]))
+    subject_words = {word.casefold() for word in _query_words([subject])}
     # Never use substring matching here: ``ban`` inside ``bank`` created a
     # false action, which then made unrelated pages look like one event.
     action_marker = next((marker for marker in _EVENT_ACTION_MARKERS if marker.casefold() in subject_words), None)
@@ -825,7 +854,7 @@ def extract_event_skeleton(raw: dict, action: dict) -> dict:
         return {"state": "EVENT_UNRESOLVED", "reason": "NO_CONCRETE_ACTION", "title": title, "published_at": published_at}
     words = _query_words([title])
     marker_words = _query_words([action_marker])
-    action_index = next((index for index, word in enumerate(words) if word in marker_words), min(len(words), 6))
+    action_index = next((index for index, word in enumerate(words) if word.casefold() in {item.casefold() for item in marker_words}), min(len(words), 6))
     actor = " ".join(words[:action_index]).strip() or None
     # Prefer a named institutional actor explicitly present in the page title
     # (page-derived attribution only; never query or recovery context).
@@ -849,6 +878,7 @@ def extract_event_skeleton(raw: dict, action: dict) -> dict:
         "page_type": page_type, "structured_fields": deepcopy(structured),
         "temporal_relevance": temporal,
         "actor": actor, "action": action_marker, "object": object_terms,
+        "reporting_institution": None, "reported_finding": None,
         "geography": geography, "institution": (metadata.get("publisher") or {}).get("name") if isinstance(metadata.get("publisher"), dict) else raw.get("publisher"),
         "identifiers": sorted(set(identifiers))[:5], "topic": title,
         "field_provenance": {
@@ -1038,6 +1068,15 @@ def classify_document_type(raw: dict) -> str:
         *(str(raw.get(key) or "") for key in ("title", "text", "extracted_text", "publisher")),
         *(str(value or "") for value in signals.values()),
     ]).casefold()
+    # A French communiqué heading is a document-type signal only; role and claim gates still apply.
+    body = str(raw.get("text") or raw.get("extracted_text") or "").lstrip().casefold()
+    if str(raw.get("content_type") or "").casefold() == "application/pdf" and body.startswith(("communiqué du ", "communique du ")):
+        return "PRESS_RELEASE"
+    # A news article mentioning an audit report is still the article, not the
+    # underlying institutional report. Its publisher and lineage need their
+    # own role analysis.
+    if types & {"newsarticle", "reportagenewsarticle", "analysisnewsarticle", "liveblogposting"}:
+        return "NEWS_ARTICLE"
     if "court" in text and any(marker in text for marker in ("judgment", "decision", "ruling", "حكم", "قرار قضائي")):
         return "COURT_DECISION"
     title_text = " ".join(str(raw.get(key) or "") for key in ("title", "h1")).casefold()
@@ -1058,7 +1097,7 @@ def classify_document_type(raw: dict) -> str:
         return "REGULATION"
     if any(marker in text for marker in ("report", "rapport", "تقرير")) and not types:
         return "REPORT"
-    if types & {"newsarticle", "article", "reportagenewsarticle", "analysisnewsarticle", "liveblogposting"}:
+    if types & {"article"}:
         return "NEWS_ARTICLE"
     if any(marker in text for marker in ("memorandum", "memorandum of understanding", "signed document", "مذكرة تفاهم")) or (
         any(marker in text for marker in ("signed", "signs", "وقع", "توقيع"))
@@ -1135,7 +1174,7 @@ def _same_institution_domain(page_host: str, verified_host: str) -> bool:
     verified = str(verified_host or "").casefold().strip(".")
     if not page or not verified:
         return False
-    return page == verified or page.endswith("." + verified) or verified.endswith("." + page)
+    return page == verified or page.endswith("." + verified)
 
 
 def _verified_first_party_identity(raw: dict, action: dict) -> dict | None:
@@ -1241,13 +1280,166 @@ def _first_party_self_attestation(
     }
 
 
-def resolve_exact_source_role(raw: dict, action: dict, skeleton: dict | None) -> dict:
+def _original_reporting_proof(raw: dict, skeleton: dict) -> dict | None:
+    """Find a narrow, page-attributed direct reporting method, not just a byline.
+
+    This is a publisher's assertion, retained with its exact passage; it is not
+    a verification that the reporter performed the work. Qualification still
+    checks the requested claim and event independently.
+    """
+    text = str(raw.get("text") or raw.get("extracted_text") or "")
+    method = re.compile(
+        r"^\s*(?:(?:our reporter|our journalists?|our newsroom)\s+independently\s+observed\s+that|"
+        r"notre journaliste\s+a\s+observé\s+directement\s+que|"
+        r"لاحظ\s+مراسلنا\s+مباشرة\s+أن)\s+", re.I)
+    reuse = re.compile(r"\b(?:republished from|reprinted from|based solely on|based on (?:a|the) press release|according to (?:a|the) press release|repris de|selon un communiqué|d['’]après un communiqué)\b|نقلا عن بلاغ|نقلاً عن بلاغ|حسب بلاغ|إعادة نشر", re.I)
+    # An explicit whole-article disclosure of exclusive reliance on the
+    # official artifact conflicts with a direct-reporting assertion.  It does
+    # not establish who copied whom; it only leaves the origin unresolved.
+    exclusive_source = re.compile(
+        r"^\s*(?:(?:this|the) (?:article|report|story) (?:is |was )?based (?:entirely|exclusively|solely) on (?:the |an? )?(?:official )?(?:report|document|statement)\b|"
+        r"(?:cet|l['’])\s*article (?:repose|se fonde) exclusivement sur (?:le |un )?(?:rapport|document|communiqu[ée])(?: officiel)?\b|"
+        r"يستند هذا المقال حصري[اأاًً]+ إلى (?:التقرير|الوثيقة|البلاغ)(?: الرسمي)?)", re.I | re.M)
+    if reuse.search(text) or exclusive_source.search(text):
+        return None
+    requested = raw.get("requested_claim") if isinstance(raw.get("requested_claim"), dict) else {}
+    proposition = str(requested.get("text") or skeleton.get("title") or "").strip()
+    normalized_proposition = " ".join(re.findall(r"[\w\u0600-\u06ff]+", proposition.casefold()))
+    if len(normalized_proposition.split()) < 3:
+        return None
+    for index, passage in enumerate(text.splitlines(), 1):
+        match = method.match(passage)
+        if not match:
+            continue
+        # Require the complete proposition in the method passage. Shared
+        # topical words alone cannot establish independently sourced support.
+        normalized_passage = " ".join(re.findall(r"[\w\u0600-\u06ff]+", passage[match.end():].casefold()))
+        if normalized_proposition == normalized_passage:
+            language = "ar" if re.search(r"[\u0600-\u06ff]", match.group(0)) else "fr" if "journaliste" in match.group(0).casefold() else "en"
+            return {"passage": passage.strip(), "locator": {"extracted_text_line": index},
+                    "method": "PUBLISHER_SELF_ATTESTED_DIRECT_REPORTING", "language": language, "proposition": proposition}
+    return None
+
+
+def _institutional_binding(raw: dict, action: dict, evidence_store) -> dict:
+    """Recheck original provenance, never accept a caller-authored issuer flag.
+
+    A linked report establishes its issuer's supported finding, not the actor
+    behind the expenditure/decision. HTML can establish a narrower self-publication.
+    Missing originals leave the ordinary role path unchanged.
+    """
+    from pathlib import Path
+    from dragon.claim_support import resolve_claim_support
+    from dragon.discovery import extract_article_metadata
+    from dragon.pilot_evidence import PilotEvidenceError
+    from dragon.source_coverage import validate_source_registry
+    unresolved = {"state": "UNRESOLVED", "reason": "ORIGINAL_PROVENANCE_UNAVAILABLE"}
+    if evidence_store is None:
+        return unresolved
+    try:
+        reference = raw.get("pilot_capsule")
+        receipt, body = evidence_store.verify_capture(reference)
+        extraction = evidence_store.verify_extraction(reference)
+        if (hashlib.sha256(str(raw.get("text") or "").encode("utf-8")).hexdigest() != extraction["extracted_text_sha256"]
+                or raw.get("content_hash") != extraction["extracted_text_sha256"]
+                or raw.get("response_body_sha256") != receipt["body_sha256"]
+                or normalize_url(raw.get("canonical_url") or "") != normalize_url(receipt["final_url"])):
+            return {"state": "UNRESOLVED", "reason": "ORIGINAL_SOURCE_MISMATCH"}
+        claim = action.get("requested_claim") or raw.get("requested_claim") or {}
+        if raw.get("requested_claim") and raw["requested_claim"] != claim:
+            return {"state": "UNRESOLVED", "reason": "CLAIM_IDENTITY_MISMATCH"}
+        support = resolve_claim_support(raw, claim=claim.get("text"))
+        if support.get("support_type") != "DIRECT_SUPPORT":
+            return {"state": "UNRESOLVED", "reason": "DIRECT_CLAIM_SUPPORT_REQUIRED"}
+        locator = dict(support.get("locator") or {})
+        if "extracted_text_line" in locator:
+            locator["line"] = locator.pop("extracted_text_line")
+        evidence_store.verify_passage(reference, support["passage"], locator)
+        if re.search(r"\b(?:according to|selon|d['’]après|alleges|claims that)\b|بحسب|نقلا عن|نقلاً عن", support["passage"], re.I):
+            return {"state": "UNRESOLVED", "reason": "THIRD_PARTY_STATEMENT_REQUIRES_ROLE_RESOLUTION"}
+        integrity = (raw.get("structured_fields") or {}).get("pdf_extraction_integrity") or {}
+        if integrity and integrity.get("state") != "CONSISTENT":
+            return {"state": "UNRESOLVED", "reason": "PDF_INTEGRITY_UNRESOLVED"}
+        def words(value):
+            return " ".join(re.findall(r"\w+", str(value or "").casefold()))
+        publication = raw.get("publication_date") or {}
+        if receipt["content_type"] in {"text/html", "application/xhtml+xml"}:
+            metadata = extract_article_metadata(body, canonical_url=receipt["final_url"])
+            issuer = metadata.get("publisher") or {}
+            title = (metadata.get("signals") or {}).get("h1") or ""
+            attribution = metadata.get("attribution") or {}
+            if attribution.get("wire_credit") or attribution.get("partner_credit"):
+                return {"state": "UNRESOLVED", "reason": "SECONDARY_ATTRIBUTION"}
+            # Only the complete page-authored self-publication proposition.
+            match = re.fullmatch(r"(.+?)\s+(?:publie|publishes|published|a publié)\s+(?:son|its)\s+(.+)", title, re.I)
+            if (not match or words(claim.get("text")) != words(title)
+                    or words(match[1]).removeprefix("la ").removeprefix("the ") != words(issuer.get("name"))
+                    or not re.search(r"\b(?:rapport|report|bulletin|communiqué)\b", match[2], re.I)):
+                return {"state": "UNRESOLVED", "reason": "SELF_PUBLICATION_PROPOSITION_UNRESOLVED"}
+            if raw.get("title") != metadata.get("title") or (raw.get("article_metadata") or {}).get("publisher") != issuer:
+                return {"state": "UNRESOLVED", "reason": "OBSERVED_PUBLISHER_IDENTITY_MISMATCH"}
+            relation = "PUBLISHER_IS_DOCUMENT_ISSUER"
+            kind = "PUBLICATION_EVENT"
+        else:
+            parent_reference = publication.get("parent_reference") or action.get("publication_parent_reference")
+            if not parent_reference:
+                return {"state": "UNRESOLVED", "reason": "LINKED_PUBLICATION_PROVENANCE_REQUIRED"}
+            verified = evidence_store.linked_publication_date(parent_reference, reference)
+            supplied_publisher = (raw.get("article_metadata") or {}).get("publisher")
+            if ((publication.get("parent_reference") and publication != verified)
+                    or (publication.get("normalized") and str(publication["normalized"])[:10] != verified["normalized"][:10])
+                    or (supplied_publisher and supplied_publisher != verified["publisher"])
+                    or classify_document_type(raw) not in {"REPORT", "AUDIT_REPORT"}):
+                return {"state": "UNRESOLVED", "reason": "LINKED_REPORT_IDENTITY_MISMATCH"}
+            issuer = verified["publisher"]
+            relation = "PUBLISHER_IS_REPORTING_AUTHORITY_FOR_FINDING"
+            kind = "REPORTED_FINDING"
+        sources = validate_source_registry(yaml.safe_load((Path(__file__).resolve().parents[1]/"config/source-coverage.yaml").read_text(encoding="utf-8")))["sources"]
+        identity = next((source for source in sources
+            if source.get("role") == "PRIMARY" and source.get("authority_class") == "PRIMARY_ORIGINAL"
+            and source.get("discovery_only") is False and source.get("enabled") is True
+            and urlsplit(source["url"]).hostname == urlsplit(receipt["final_url"]).hostname
+            and words(source.get("publisher")) == words(issuer.get("name"))), None)
+        if identity is None:
+            return {"state": "UNRESOLVED", "reason": "CONFIGURED_ISSUER_IDENTITY_UNRESOLVED"}
+        if kind == "REPORTED_FINDING" and not {"REPORT", "AUDIT_REPORT"}.intersection(identity.get("artifact_families") or []):
+            return {"state": "UNRESOLVED", "reason": "REPORTING_AUTHORITY_SCOPE_UNRESOLVED"}
+        binding = {"state": "VERIFIED", "reason": "ORIGINAL_ISSUER_AND_EXACT_CLAIM_BOUND",
+                "issuer": issuer["name"], "document_title": raw["title"],
+                "publisher_event_relation": relation, "claim_kind": kind,
+                "claim": claim["text"], "passage": support["passage"], "locator": locator,
+                "document_reference": reference}
+        if kind == "REPORTED_FINDING":
+            binding["publication_provenance"] = verified
+        return binding
+    except (PilotEvidenceError, OSError, UnicodeError, KeyError, TypeError, ValueError) as exc:
+        return {"state": "UNRESOLVED", "reason": str(exc) or type(exc).__name__}
+
+
+def resolve_exact_source_role(raw: dict, action: dict, skeleton: dict | None, *, evidence_store=None) -> dict:
+    binding = _institutional_binding(raw, action, evidence_store)
+    if binding.get("state") == "VERIFIED":
+        result = {"source_class": "primary", "evidence_role": "PRIMARY",
+            "document_type": classify_document_type(raw),
+            "publisher_event_relation": binding["publisher_event_relation"],
+            "article_origin_state": "FIRST_PARTY_ARTIFACT", "independence_state": "NOT_APPLICABLE_PRIMARY",
+            "reporting_institution": binding["issuer"], "document_title": binding["document_title"],
+            "claim_locator": binding["locator"], "claim_scope": binding["claim_kind"],
+            "reason": "HASH_BOUND_ISSUER_DOCUMENT_AND_DIRECT_FINDING_SUPPORT"}
+    else:
+        result = _resolve_unbound_source_role(raw, action, skeleton)
+    result["issuer_verification"] = binding
+    return result
+
+
+def _resolve_unbound_source_role(raw: dict, action: dict, skeleton: dict | None) -> dict:
     """Resolve a narrow source role from exact-page and event relationship facts.
 
     This deliberately answers only what this page can establish.  It does not
     endorse an institution's interpretation or silently turn newsroom branding
     into independent evidence.
     """
+    action = _observed_action(action, raw)
     metadata = raw.get("article_metadata") if isinstance(raw.get("article_metadata"), dict) else {}
     publisher = metadata.get("publisher") if isinstance(metadata.get("publisher"), dict) else {}
     attribution = raw.get("article_attribution") if isinstance(raw.get("article_attribution"), dict) else {}
@@ -1322,6 +1514,15 @@ def resolve_exact_source_role(raw: dict, action: dict, skeleton: dict | None) ->
     }
     direct_action = bool(action_value and action_terms & action_forms.get(action_value, {action_value}))
     if shared_aliases and document_type in {"PRESS_RELEASE", "OFFICIAL_STATEMENT", "SIGNED_DOCUMENT", "REPORT", "AUDIT_REPORT", "STATISTICAL_RELEASE", "COURT_DECISION", "REGULATION"}:
+        identity = _verified_first_party_identity(raw, action)
+        verified_aliases = _organization_aliases(*(identity.get("publisher_values") or [])) if identity else set()
+        if not identity or not (verified_aliases & event_aliases):
+            return {
+                "source_class": "unknown", "evidence_role": "UNRESOLVED", "document_type": document_type,
+                "publisher_event_relation": "RELATION_UNRESOLVED", "article_origin_state": "IDENTITY_UNRESOLVED",
+                "independence_state": "INDEPENDENCE_UNRESOLVED", "shared_organization_aliases": shared_aliases,
+                "reason": "PRIMARY_INSTITUTION_IDENTITY_NOT_VERIFIED",
+            }
         relation = "PUBLISHER_IS_EVENT_ACTOR" if direct_action else "PUBLISHER_IS_PARTY_TO_EVENT"
         if document_type == "STATISTICAL_RELEASE":
             relation = "PUBLISHER_IS_STATISTICAL_AUTHORITY"
@@ -1360,12 +1561,23 @@ def resolve_exact_source_role(raw: dict, action: dict, skeleton: dict | None) ->
             }
         publisher_known = bool(publisher.get("name") or profile.get("canonical_domain"))
         byline = attribution.get("author_byline")
-        if publisher_known and byline and origin_state == "ORIGINAL_UNKNOWN":
+        reporting_proof = _original_reporting_proof(raw, skeleton or {})
+        newsroom_host = str(route.get("origin") or (urlsplit(str(route.get("url") or "")).hostname or "")).casefold()
+        newsroom_verified = (
+            str(route.get("role") or "").upper() == "INDEPENDENT"
+            and str(route.get("authority_class") or "").upper() == "INDEPENDENT_REPORTING"
+            and route.get("independent_reporting_capable") is True
+            and route.get("discovery_only") is False
+            and _same_institution_domain(urlsplit(url).hostname or "", newsroom_host)
+        )
+        if publisher_known and byline and origin_state == "ORIGINAL_UNKNOWN" and reporting_proof and newsroom_verified:
             return {
                 "source_class": "independent", "evidence_role": "INDEPENDENT", "document_type": document_type,
                 "publisher_event_relation": "PUBLISHER_REPORTS_OTHER_ACTOR", "article_origin_state": "INDEPENDENT_ORIGINAL_REPORTING",
                 "independence_state": "INDEPENDENT_ORIGINAL_REPORTING", "shared_organization_aliases": shared_aliases,
-                "reason": "BYLINED_NEWS_ARTICLE_WITHOUT_WIRE_OR_PARTNER_CREDIT",
+                "reason": "BYLINED_NEWS_ARTICLE_WITH_DIRECT_REPORTING_ASSERTION",
+                "reporting_proof": reporting_proof,
+                "identity_state": "CONFIGURED_INDEPENDENT_NEWSROOM_DOMAIN",
             }
         return {
             "source_class": "unknown", "evidence_role": "UNRESOLVED", "document_type": document_type,
@@ -1529,6 +1741,42 @@ def _pivot_source_class_branches(
     return selected
 
 
+def _validated_hard_lane_process_context(value: object, target_function: object, decision: object = None) -> dict | None:
+    """Accept only a lane-matched hint whose candidate provenance is auditable."""
+    if not isinstance(value, dict):
+        return None
+    target = str(target_function or "").upper()
+    text = " ".join(str(value.get("text") or "").split())
+    candidate_id = str(value.get("candidate_id") or "")
+    desk = str(value.get("originating_desk") or "")
+    reason = str(value.get("compatibility_reason") or "").strip()
+    if (
+        target not in {"ACCOUNTABILITY", "SERVICE"}
+        or value.get("target_function") != target
+        or value.get("compatibility_result") != "COMPATIBLE"
+        or value.get("provenance") != "SELECTED_CANDIDATE_FUNCTION_MATCH"
+        or value.get("planning_only") is not True
+        or not text or not candidate_id or not desk or not reason
+    ):
+        return None
+    if not isinstance(decision, dict) or decision.get("target_function") != target:
+        return None
+    if decision.get("compatibility_result") != "COMPATIBLE" or decision.get("chosen_context") != value:
+        return None
+    considered = decision.get("candidates_considered")
+    if not isinstance(considered, list) or not any(
+        isinstance(item, dict)
+        and item.get("candidate_id") == candidate_id
+        and item.get("originating_desk") == desk
+        and item.get("compatibility_result") == "COMPATIBLE"
+        and item.get("compatibility_reason") == reason
+        and item.get("candidate_scope") == value.get("candidate_scope")
+        for item in considered
+    ):
+        return None
+    return {**value, "text": text}
+
+
 def _breadth_event_queries(job: dict, need: dict, *, month: str, primary_language: str, alternate_language: str | None, route: dict | None) -> list[dict]:
     """Return an event-acquisition ladder without copying provider prose.
 
@@ -1557,12 +1805,12 @@ def _breadth_event_queries(job: dict, need: dict, *, month: str, primary_languag
         # Current-process context is retrieval guidance only.  It is copied
         # into the query plan/action metadata but never into observed event
         # facts or evidence-role fields.
-        current_process = " ".join(str(
-            context.get("current_process_context")
-            or context.get("current_public_process")
-            or need.get("current_process_context")
-            or ""
-        ).split())[:160]
+        supplied_context = context.get("current_process_context") or need.get("current_process_context")
+        decision = context.get("current_process_context_decision")
+        process_context = _validated_hard_lane_process_context(
+            supplied_context, target_function, decision,
+        )
+        current_process = str((process_context or {}).get("text") or "")[:160]
         base_terms = terms[0] if primary_language == "ar" else terms[1] if primary_language == "en" else terms[2]
         alternate_terms = terms[2] if alternate_language == "fr" else terms[1]
         attempted_source_classes = list(need.get("pivot_source_classes_attempted") or need.get("source_class_attempts") or [])
@@ -1763,14 +2011,16 @@ def _breadth_event_queries(job: dict, need: dict, *, month: str, primary_languag
                 "candidate_event_theme": target_function, "source_route": canonical_route,
                 "route_scoped": bool(canonical_route),
                 "route_search_objective": "ACTIVE_WINDOW_ARTIFACT" if target_function == "SERVICE" else "CURRENT_FUNCTION_ARTIFACT",
-                "current_process_context": current_process or None,
+                "current_process_context": deepcopy(process_context),
+                "current_process_context_decision": deepcopy(decision),
             },
             {
                 "intent": f"{('ALTERNATIVE_' if pivot_mode else '')}FUNCTION_{target_function}_PRIMARY_WINDOW", "variant": "ALTERNATIVE_FUNCTION_DATE" if pivot_mode else "FUNCTION_DATE",
                 "query": base, "channel": "SEARXNG_GENERAL_SEARCH", "backends": ["searxng-general-search"],
                 "language": primary_language, "target_desk": target_section,
                 "candidate_event_theme": target_function,
-                "current_process_context": current_process or None,
+                "current_process_context": deepcopy(process_context),
+                "current_process_context_decision": deepcopy(decision),
                 "fallback": {"action_type": "SEARCH_DISCOVERY", "channel": "GOOGLE_NEWS_RSS", "backends": ["public-rss-search"]},
             },
             {
@@ -1783,14 +2033,16 @@ def _breadth_event_queries(job: dict, need: dict, *, month: str, primary_languag
                 "candidate_event_theme": target_function,
                 "discovery_only": True,
                 "source_route": canonical_route,
-                "current_process_context": current_process or None,
+                "current_process_context": deepcopy(process_context),
+                "current_process_context_decision": deepcopy(decision),
             },
             {
                 "intent": f"{('ALTERNATIVE_' if pivot_mode else '')}FUNCTION_{target_function}_ALTERNATE_LANGUAGE", "variant": "ALTERNATIVE_FUNCTION" if pivot_mode else "FUNCTION_ALTERNATE",
                 "query": alternate, "channel": "GOOGLE_NEWS_RSS", "backends": ["public-rss-search"],
                 "language": alternate_language or primary_language, "target_desk": target_section,
                 "candidate_event_theme": target_function,
-                "current_process_context": current_process or None,
+                "current_process_context": deepcopy(process_context),
+                "current_process_context_decision": deepcopy(decision),
             },
         ]
         # Give each bounded semantic strategy a distinct relevant family when
@@ -1824,7 +2076,9 @@ def _breadth_event_queries(job: dict, need: dict, *, month: str, primary_languag
                     selected_language = next((lang for lang in (primary_language, alternate_language, "en") if lang and lang in selected_languages), primary_language)
                     selected_terms = language_terms.get(selected_language, base_terms)
                     strategy["query"] = " ".join(item for item in (f"site:{selected_origin}" if selected_origin else "", current_process, selected_terms, route_temporal) if item)
-                elif strategy_index == 2:
+                # The configured fetch target must rotate with its route even
+                # when the strategy is also scoped for query generation.
+                if strategy_index == 2:
                     strategy["target"] = selected_route.get("url") if selected_route else None
                     strategy["action_type"] = "FETCH_CONFIGURED_SOURCE" if selected_route else "SEARCH_DISCOVERY"
         else:
@@ -1882,7 +2136,7 @@ def _breadth_event_queries(job: dict, need: dict, *, month: str, primary_languag
                         if len(current_process.split()) <= 4
                         else current_process.split()[0]
                     ) if current_process else ""
-                    rss_temporal = "deadline September 2026" if target_function == "SERVICE" else "September 2026"
+                    rss_temporal = (f"deadline {month}" if target_function == "SERVICE" else month).strip()
                     rss_query = " ".join(item for item in (geography, rss_process, rss_compact_terms, rss_temporal) if item)
                     strategy["fallback_query"] = rss_query
                     if strategy.get("channel") == "GOOGLE_NEWS_RSS":
@@ -1901,6 +2155,65 @@ def _breadth_event_queries(job: dict, need: dict, *, month: str, primary_languag
                 strategy["source_class_priorities"] = [branch["class"], *[item for item in source_class_priorities if item != branch["class"]]]
             else:
                 strategy["source_class_priorities"] = source_class_priorities
+        if process_context:
+            current_context_text = str(process_context.get("text") or "").strip()
+            def unanchor_query(value: object, *, rss_short_context: bool = False) -> str:
+                context_variants = [current_context_text]
+                if rss_short_context and current_context_text:
+                    context_variants.append(current_context_text.split()[0])
+                query_value = str(value or "")
+                for variant in sorted(set(context_variants), key=len, reverse=True):
+                    if variant:
+                        query_value = query_value.replace(variant, " ")
+                return " ".join(query_value.split())
+
+            for strategy in strategies:
+                strategy_route = strategy.get("source_route")
+                route_is_scoped = bool(
+                    strategy.get("route_scoped")
+                    or strategy.get("action_type") == "FETCH_CONFIGURED_SOURCE"
+                )
+                resolved_strategy_scope = strategy_scope(
+                    strategy_route, route_scoped=route_is_scoped, geography=geography,
+                )
+                candidate_geo = process_context.get("candidate_scope")
+                scope_result, fallback_reason = compare_candidate_to_strategy(
+                    candidate_geo, resolved_strategy_scope,
+                )
+                context_used = scope_result == "COMPATIBLE"
+                strategy["current_process_context_scope"] = {
+                    "target_function": target_function,
+                    "candidate_id": process_context.get("candidate_id"),
+                    "event_id": process_context.get("event_id"),
+                    "candidate_scope": deepcopy(candidate_geo),
+                    "strategy_scope": resolved_strategy_scope,
+                    "function_compatibility": process_context.get("compatibility_result"),
+                    "scope_compatibility": scope_result,
+                    "context_used": context_used,
+                    "fallback_reason": None if context_used else fallback_reason,
+                }
+                if not context_used:
+                    strategy["query"] = unanchor_query(
+                        strategy.get("query"),
+                        rss_short_context=strategy.get("channel") == "GOOGLE_NEWS_RSS",
+                    )
+                    if "fallback_query" in strategy:
+                        strategy["fallback_query"] = unanchor_query(
+                            strategy.get("fallback_query"), rss_short_context=True,
+                        )
+                    strategy["current_process_context"] = None
+                    decision_copy = deepcopy(strategy.get("current_process_context_decision") or {})
+                    decision_copy["scope_compatibility"] = scope_result
+                    decision_copy["context_used"] = False
+                    decision_copy["fallback_reason"] = fallback_reason
+                    decision_copy["chosen_context"] = None
+                    strategy["current_process_context_decision"] = decision_copy
+                else:
+                    decision_copy = deepcopy(strategy.get("current_process_context_decision") or {})
+                    decision_copy["scope_compatibility"] = scope_result
+                    decision_copy["context_used"] = True
+                    decision_copy["fallback_reason"] = None
+                    strategy["current_process_context_decision"] = decision_copy
         return strategies
     themes = list(plan.get("candidate_event_themes", [])) or ["public institutional action"]
     families = list(plan.get("query_families", [])) or ["institutional", "topical", "geographical"]
@@ -1971,6 +2284,7 @@ def query_ladder(job: dict, need: dict | None) -> list[dict]:
                 "provider_supplied_url": source.get("provider_supplied_url") or target,
                 "lead_origin": "PROVIDER_EXACT",
                 "provider_source_role": source.get("provider_source_role"),
+                "requested_claim": deepcopy(source.get("requested_claim")),
                 "hard_deficit": deepcopy(source.get("hard_deficit")) if isinstance(source.get("hard_deficit"), dict) else None,
             })
         # Exact provider artifacts are untrusted leads, not evidence.  They
@@ -2004,7 +2318,7 @@ def query_ladder(job: dict, need: dict | None) -> list[dict]:
                 "intent": "INDEPENDENT_CONFIGURED_ROUTE", "variant": "CONFIGURED_ROUTE",
                 "query": " ".join(item for item in (seed, month) if item),
                 "action_type": "FETCH_CONFIGURED_SOURCE", "target": route.get("url") if route else None,
-                "channel": "CONFIGURED_INDEPENDENT_LISTING",
+                "channel": "CONFIGURED_INDEPENDENT_LISTING", "source_route": route, "discovery_only": True,
                 # A failed configured publisher route must pivot to a
                 # different origin for the same event, not retry that route
                 # through a search-result wrapper.  GDELT remains metadata
@@ -2025,7 +2339,7 @@ def query_ladder(job: dict, need: dict | None) -> list[dict]:
                 "intent": "OFFICIAL_CONFIGURED_ROUTE", "variant": "CONFIGURED_ROUTE",
                 "query": " ".join(item for item in (seed, month, "official document") if item),
                 "action_type": "FETCH_CONFIGURED_SOURCE", "target": route.get("url") if route else None,
-                "channel": "CONFIGURED_OFFICIAL_LISTING",
+                "channel": "CONFIGURED_OFFICIAL_LISTING", "source_route": route, "discovery_only": True,
                 "fallback": {"action_type": "RECOVER_PRIMARY_SOURCE", "channel": "GDELT_DOC", "backends": ["gdelt-doc"]},
             },
             {"intent": "OFFICIAL_ENTITY_ACTION", "variant": "EXACT", "query": " ".join(item for item in (seed, month, "official document") if item), "channel": "SEARXNG_GENERAL_SEARCH", "backends": ["searxng-general-search"], "language": primary_language, "fallback": {"action_type": "RECOVER_PRIMARY_SOURCE", "channel": "GOOGLE_NEWS_RSS", "backends": ["public-rss-search"]}},
@@ -2132,6 +2446,10 @@ def create_research_action(
     )
     query = str(strategy.get("query") or job["lead"].get("topic") or "")
     target = target or strategy.get("target")
+    if action_type == "FETCH_CONFIGURED_SOURCE" and strategy.get("source_route"):
+        route_url = strategy["source_route"].get("url")
+        if route_url and normalize_url(str(target or "")) != normalize_url(route_url):
+            raise ResearchExecutorError("CONFIGURED_ROUTE_TARGET_MISMATCH")
     recovery_mode = (
         (recovery_need or {}).get("recovery_mode")
         or ("DISCOVER_NEW_EVENT_FOR_SEMANTIC_NEED" if recovery_need and not recovery_need.get("event_id") and recovery_need.get("target_editorial_function") else "CORROBORATE_EXISTING_EVENT")
@@ -2172,6 +2490,7 @@ def create_research_action(
         "search_language": strategy.get("language"),
         "search_categories": strategy.get("categories"),
         "search_time_range": strategy.get("time_range"),
+        "search_date_window": deepcopy(strategy.get("search_date_window")),
         "search_page": strategy.get("page"),
         "candidate_event_theme": strategy.get("candidate_event_theme"),
         "target_editorial_function": (recovery_need or {}).get("target_editorial_function") or (recovery_need or {}).get("event_acquisition_plan", {}).get("target_editorial_function") or (hard_target if provider_exact_hard else None),
@@ -2184,6 +2503,8 @@ def create_research_action(
         "source_class_selection_reason": strategy.get("source_class_selection_reason"),
         "source_class_memory_before": list(strategy.get("source_class_memory_before") or []),
         "current_process_context": strategy.get("current_process_context"),
+        "current_process_context_decision": strategy.get("current_process_context_decision"),
+        "current_process_context_scope": strategy.get("current_process_context_scope"),
         "acceptable_story_roles": list((recovery_need or {}).get("event_acquisition_plan", {}).get("acceptable_story_roles", [])),
         "target": target,
         "discovery_only": bool(strategy.get("discovery_only")),
@@ -2224,6 +2545,8 @@ def create_research_action(
             "scope_origin": (recovery_need or {}).get("scope_origin"),
             "scope_reason": (recovery_need or {}).get("scope_reason"),
             "current_process_context": strategy.get("current_process_context"),
+            "current_process_context_decision": strategy.get("current_process_context_decision"),
+            "current_process_context_scope": strategy.get("current_process_context_scope"),
         },
         "known_event_ids": known_events,
         "known_event_fingerprints": list((recovery_need or {}).get("event_acquisition_plan", {}).get("excluded_event_fingerprints", [])),
@@ -2268,6 +2591,10 @@ def create_research_action(
         "provider_candidate_id": strategy.get("provider_candidate_id"),
         "provider_source_role": strategy.get("provider_source_role"),
         "provider_supplied_url": strategy.get("provider_supplied_url"),
+        "requested_claim": deepcopy(
+            ({"text": (recovery_need or {}).get("publication_critical_claim")}
+             if str((recovery_need or {}).get("publication_critical_claim") or "").strip() else None)
+            if (recovery_need or {}).get("candidate_id") else strategy.get("requested_claim")),
         "lead_origin": strategy.get("lead_origin") or "DETERMINISTIC_DISCOVERY",
         "hard_deficit": deepcopy(hard_deficit) if provider_exact_hard else None,
     }
@@ -2440,6 +2767,9 @@ def schedule_research_actions(jobs: list[dict], config: dict, *, known_event_ids
             for a in alternatives]
         result['general_opportunity'] = deepcopy(general_action)
         telemetry = result['budget_allocation']['hard_lane_reservation']
+        # The recursive planner suppresses a duplicate GENERAL reservation;
+        # that control flag is not evidence of a historical dispatch.
+        telemetry['general_opportunity_executed_in_previous_epoch'] = general_opportunity_executed
         telemetry['hard_lane_actions_selected'] = {lane:[a['action_id'] for a in selected
             if a.get('target_editorial_function') == lane] for lane in telemetry['active_hard_lanes']}
         telemetry['hard_lane_actions_deferred'] = {lane:[a['action_id'] for a in active
@@ -2816,25 +3146,89 @@ class FixtureResearchAdapter:
 def _fetch_action_source(action: dict, adapter) -> dict:
     """Use the existing exceptional extractor only for an explicit action."""
     dynamic = action.get("extraction_route") == "DYNAMIC"
+    if dynamic and getattr(adapter, "guarded_transport", None) is not None:
+        raise DiscoveryError("SOURCE_DYNAMIC_FORBIDDEN_BY_SCOPE", "Scoped acquisition has no browser or fallback dispatch")
     fallback = getattr(adapter, "fallback_extractor", None) if dynamic else None
     if dynamic and not callable(fallback):
         raise DiscoveryError("SOURCE_DYNAMIC_ADAPTER_UNAVAILABLE", "No proven dynamic extractor was supplied")
     if dynamic and hasattr(fallback, "for_action"):
         fallback = fallback.for_action(action)
-    return fetch_and_extract_source(str(action["target"]), timeout_seconds=action["timeout_seconds"],
-        transport=getattr(adapter, "source_transport", default_transport), fallback_extractor=fallback, dynamic_only=dynamic)
+    transport, capsule = _action_source_transport(action, adapter)
+    timeout, maximum = capsule.get("limits", (action["timeout_seconds"], 10_000_000))
+    result = fetch_and_extract_source(str(action["target"]), timeout_seconds=timeout, maximum_bytes=maximum,
+        transport=transport, fallback_extractor=fallback, dynamic_only=dynamic)
+    if capsule.get("reference"):
+        text = result.get("text") or ""
+        lines = text.splitlines()
+        passages = [{"text": line, "locator": {"line": n}} for n, line in enumerate(lines, 1) if line][:1]
+        fields = result.get("structured_fields") or {}
+        result["pilot_capsule"] = adapter.store.bind_extraction(capsule["reference"], text=text,
+            pages=[p for p in fields.get("pdf_pages", []) if p.get("text", "").strip()], passages=passages)
+        result["pilot_response_captures"] = capsule["captures"]
+    return result
+
+
+def _action_source_transport(action: dict, adapter) -> tuple:
+    """Use one guarded ledger for configured routes and their exact children."""
+    guarded = getattr(adapter, "guarded_transport", None)
+    capsule = {}
+    if guarded is None:
+        if (action.get("source_route") or {}).get("request_policy_required"):
+            raise DiscoveryError("SOURCE_POLICY_REQUIRED", "An explicit scoped acquisition grant is required for this route")
+        return getattr(adapter, "source_transport", default_transport), capsule
+    policy = guarded.ledger.request_policy
+    if policy is None or guarded.allow_redirects:
+        raise DiscoveryError("SOURCE_POLICY_REQUIRED", "Scoped acquisition requires a policy and single-hop transport")
+    candidate = action.get("navigation_candidate")
+    try:
+        if candidate:
+            if candidate.get("url") != action["target"]:
+                raise DiscoveryError("SOURCE_CANDIDATE_TARGET_MISMATCH", str(action["target"]))
+            policy.register_candidate(candidate, parent_reference=action.get("publication_parent_reference"))
+        timeout, maximum = policy.request_limits(str(action["target"]))
+        policy.authorize(str(action["target"]), "GET", guarded.ledger.entries(), datetime.now(timezone.utc))
+        action["acquisition_admission"] = {"state": "PRECHECK_PASS_RESERVATION_REQUIRED",
+            "exact_destination": action["target"], "maximum_bytes": maximum,
+            "approval_reference": policy.approval_reference,
+            "basis": "EXACT_SEED" if action["target"] in policy.seeds else "HASH_BOUND_SUBSTANTIVE_HTML_LINK"}
+    except ValueError as exc:
+        action["acquisition_admission"] = {"state": "REJECTED", "exact_destination": action["target"], "reason": str(exc)}
+        raise DiscoveryError("SOURCE_ADMISSION_REJECTED", str(exc)) from exc
+    capsule["limits"] = (min(action["timeout_seconds"], timeout), maximum)
+    def fetch(url, seconds, limit):
+        response, reference, captures = guarded.fetch(url, seconds, limit)
+        capsule.update(reference=reference, captures=captures)
+        return response
+    return fetch, capsule
+
+
+def _configured_feed_results(action: dict, adapter) -> list[dict] | None:
+    route = action.get("source_route") or {}
+    if route.get("route_type") != "RSS_FEED" or action.get("target") != route.get("url"):
+        return None
+    transport, capsule = _action_source_transport(action, adapter)
+    timeout, maximum = capsule.get("limits", (min(action["timeout_seconds"], 10), 1_000_000))
+    response = transport(action["target"], timeout, maximum)
+    return RssSearchAdapter(adapter_id=route["route_id"], endpoint_template=route["url"] + "?q={query}").feed_results(response, action)
 
 
 class HttpResearchAdapter:
     """Optional direct-fetch adapter; it intentionally has no search backend."""
+    search_available = False
 
-    def __init__(self, *, fallback_extractor=None):
+    def __init__(self, *, fallback_extractor=None, guarded_transport=None):
         self.fallback_extractor = fallback_extractor
+        self.guarded_transport = guarded_transport
+        if guarded_transport is not None:
+            self.store = guarded_transport.store
 
     def execute(self, action: dict) -> list[dict]:
         if action["action_type"] not in FETCH_ACTIONS or not action.get("target"):
             raise ResearchExecutorError("RESEARCH_ACTION_ADAPTER_UNAVAILABLE")
         try:
+            feed = _configured_feed_results(action, self)
+            if feed is not None:
+                return feed
             return [_fetch_action_source(action, self)]
         except DiscoveryError as exc:
             return [{"result_type": "DEAD_END", "reason": exc.code, "detail": exc.detail}]
@@ -2882,6 +3276,9 @@ class RssSearchAdapter:
     def execute(self, action: dict) -> list[dict]:
         if action.get("action_type") in FETCH_ACTIONS and action.get("target"):
             try:
+                feed = _configured_feed_results(action, self)
+                if feed is not None:
+                    return feed
                 fetched = _fetch_action_source(action, self)
             except DiscoveryError as exc:
                 return [{
@@ -2901,6 +3298,13 @@ class RssSearchAdapter:
         endpoint = self.endpoint_template.replace("{query}", quote_plus(str(action.get("query") or "")))
         try:
             response = self.transport(endpoint, self.timeout_seconds, self.maximum_bytes)
+            return self.feed_results(response, action)
+        except (DiscoveryError, OSError, TimeoutError) as exc:
+            return [{"result_type": "DEAD_END", "reason": getattr(exc, "code", type(exc).__name__), "diagnostic": "BACKEND_UNAVAILABLE", "discovery_channel": self.adapter_id, "backend_counts": {"raw_results": 0, "parsed_results": 0, "filtered_results": 0}}]
+
+    def feed_results(self, response, action: dict) -> list[dict]:
+        """Shared configured-feed/search parsing; metadata remains discovery."""
+        try:
             if not 200 <= response.status < 300:
                 return [{"result_type": "DEAD_END", "reason": f"RSS_HTTP_{response.status}", "diagnostic": "BACKEND_UNAVAILABLE", "discovery_channel": self.adapter_id, "backend_counts": {"raw_results": 0, "parsed_results": 0, "filtered_results": 0}}]
             try:
@@ -2920,7 +3324,7 @@ class RssSearchAdapter:
         return [
             {
                 "result_type": "LEAD",
-                "canonical_url": normalize_url(item["discovered_url"]),
+                "canonical_url": item["discovered_url"],
                 "title": item["title"],
                 "source_class": "unknown",
                 "discovered_at": timestamp,
@@ -2930,8 +3334,9 @@ class RssSearchAdapter:
                 "verification_provenance": "DISCOVERY_ONLY_RSS",
                 "search_result": {
                     "query": str(action.get("query") or ""), "backend": self.adapter_id,
-                    "result_url": normalize_url(item["discovered_url"]), "title": item["title"],
-                    "snippet": item.get("discovery_description"), "published_at": None, "engine": "rss",
+                    "result_url": item["discovered_url"], "title": item["title"],
+                    "snippet": item.get("discovery_description"), "published_at": (item.get("publication_date") or {}).get("raw"), "publication_date": item.get("publication_date"), "engine": "rss",
+                    **({"link_provenance": item["link_provenance"]} if item.get("link_provenance") else {}),
                     "rank": index, "discovered_at": timestamp,
                 },
                 # Feed publisher hints are explicitly discovery-only.  The
@@ -3082,22 +3487,54 @@ class SearxngSearchAdapter:
         try:
             response = self.transport(self._search_url(action), self.timeout_seconds, self.maximum_bytes)
             if not 200 <= response.status < 300:
-                return [{"result_type": "DEAD_END", "reason": f"SEARXNG_HTTP_{response.status}", "discovery_channel": self.adapter_id}]
+                return [{"result_type": "DEAD_END", "reason": f"SEARXNG_HTTP_{response.status}", "discovery_channel": self.adapter_id,
+                         "backend_counts": {"raw_results": 0, "parsed_results": 0, "filtered_results": 0}}]
+            content_type = str(response.content_type or "").split(";", 1)[0].strip().casefold()
+            if content_type != "application/json" and not (content_type.startswith("application/") and content_type.endswith("+json")):
+                return [{"result_type": "DEAD_END", "reason": "SEARXNG_RESPONSE_INVALID", "diagnostic": "CONTENT_TYPE_UNEXPECTED",
+                         "discovery_channel": self.adapter_id,
+                         "backend_counts": {"raw_results": 0, "parsed_results": 0, "filtered_results": 0}}]
             payload = json.loads(response.body.decode("utf-8"))
-        except (DiscoveryError, OSError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        except (DiscoveryError, OSError, TimeoutError) as exc:
             return [{
                 "result_type": "DEAD_END", "reason": "SEARCH_BACKEND_UNAVAILABLE", "diagnostic": "BACKEND_UNAVAILABLE",
                 "detail": getattr(exc, "code", type(exc).__name__), "discovery_channel": self.adapter_id,
                 "backend_counts": {"raw_results": 0, "parsed_results": 0, "filtered_results": 0},
             }]
+        except UnicodeDecodeError:
+            return [{"result_type": "DEAD_END", "reason": "SEARXNG_RESPONSE_INVALID", "diagnostic": "UTF8_INVALID",
+                     "discovery_channel": self.adapter_id,
+                     "backend_counts": {"raw_results": 0, "parsed_results": 0, "filtered_results": 0}}]
+        except json.JSONDecodeError:
+            return [{"result_type": "DEAD_END", "reason": "SEARXNG_RESPONSE_INVALID", "diagnostic": "JSON_MALFORMED",
+                     "discovery_channel": self.adapter_id,
+                     "backend_counts": {"raw_results": 0, "parsed_results": 0, "filtered_results": 0}}]
         results = payload.get("results") if isinstance(payload, dict) else None
         if not isinstance(results, list):
             return [{"result_type": "DEAD_END", "reason": "SEARXNG_RESPONSE_INVALID", "diagnostic": "BACKEND_SCHEMA_UNEXPECTED", "discovery_channel": self.adapter_id, "backend_counts": {"raw_results": 0, "parsed_results": 0, "filtered_results": 0}}]
+        upstream_errors = []
+        unresponsive = payload.get("unresponsive_engines")
+        if isinstance(unresponsive, list):
+            for failure in unresponsive[:16]:
+                if not isinstance(failure, (list, tuple)) or len(failure) < 2:
+                    continue
+                engine = re.sub(r"[^A-Za-z0-9_.-]", "", str(failure[0]))[:64] or "UNKNOWN"
+                message = str(failure[1]).casefold()
+                failure_class = (
+                    "RATE_LIMITED" if "too many requests" in message or "rate limit" in message or "429" in message
+                    else "TIMEOUT" if "timeout" in message or "timed out" in message
+                    else "UPSTREAM_ERROR"
+                )
+                upstream_errors.append({"engine": engine, "failure_class": failure_class})
         normalized = []
         missing_url_results = 0
         invalid_url_results = 0
+        inspected_results = 0
         timestamp = datetime.now(timezone.utc).isoformat()
-        for rank, item in enumerate(results[: self.maximum_results], start=1):
+        for rank, item in enumerate(results, start=1):
+            if len(normalized) >= self.maximum_results:
+                break
+            inspected_results += 1
             if not isinstance(item, dict) or not isinstance(item.get("url"), str) or not item.get("url", "").strip():
                 missing_url_results += 1
                 continue
@@ -3125,19 +3562,25 @@ class SearxngSearchAdapter:
         backend_counts = {"raw_results": len(results), "parsed_results": len(normalized), "filtered_results": missing_url_results + invalid_url_results}
         for item in normalized:
             item["backend_counts"] = backend_counts
+            if upstream_errors:
+                item["upstream_errors"] = upstream_errors
         if normalized:
             return normalized
+        diagnostic = (
+            "UPSTREAM_ENGINES_UNRESPONSIVE" if upstream_errors else
+            "BACKEND_EMPTY" if not results else
+            "RESULT_URL_MISSING" if missing_url_results and not invalid_url_results else
+            "RESULT_URL_INVALID" if invalid_url_results and not missing_url_results else
+            "RESULT_PARSE_EMPTY"
+        )
         return [{
             "result_type": "DEAD_END",
             "reason": "SEARXNG_NO_MATCHES",
-            "diagnostic": (
-                "BACKEND_EMPTY" if not results else
-                "RESULT_URL_MISSING" if missing_url_results and not invalid_url_results else
-                "RESULT_URL_INVALID" if invalid_url_results and not missing_url_results else
-                "RESULT_PARSE_EMPTY"
-            ),
+            "diagnostic": diagnostic,
             "discovery_channel": self.adapter_id,
             "backend_counts": {"raw_results": len(results), "parsed_results": len(normalized), "filtered_results": missing_url_results + invalid_url_results},
+            "upstream_errors": upstream_errors,
+            "inspected_results": inspected_results,
         }]
 
 
@@ -3157,6 +3600,12 @@ class DiscoveryAdapterChain:
         # the same hardened exact-page fetcher, but SearXNG-led pages must not
         # be misreported as RSS yield merely because RSS is first in the chain.
         if action.get("action_type") in FETCH_ACTIONS:
+            try:
+                feed = _configured_feed_results(action, adapters[0])
+                if feed is not None:
+                    return feed
+            except DiscoveryError as exc:
+                return [{"result_type": "DEAD_END", "reason": exc.code, "detail": exc.detail}]
             return adapters[0].execute(action)
         results = [item for adapter in adapters for item in adapter.execute(action)]
         seen, deduplicated = set(), []
@@ -3204,7 +3653,19 @@ class GdeltDocSearchAdapter:
             "query": str(action.get("query") or ""), "mode": "ArtList",
             "format": "json", "maxrecords": min(self.maximum_results, 250),
         }
-        if compact:
+        window = action.get("search_date_window")
+        if window is not None:
+            from datetime import date as calendar_date
+            try:
+                start = calendar_date.fromisoformat(window["start"])
+                end = calendar_date.fromisoformat(window["end"])
+                if start > end:
+                    raise ValueError("reversed window")
+            except (TypeError, KeyError, ValueError) as exc:
+                raise ResearchExecutorError("GDELT_DATE_WINDOW_INVALID") from exc
+            params["startdatetime"] = start.strftime("%Y%m%d") + "000000"
+            params["enddatetime"] = end.strftime("%Y%m%d") + "235959"
+        elif compact:
             params["startdatetime"] = f"{compact}000000"
             params["enddatetime"] = f"{compact}235959"
         if action.get("search_language"):
@@ -3299,7 +3760,8 @@ def publisher_discovery_states_from_config(path) -> dict[str, dict]:
     }
     for name, expected in routes.items():
         item = value.get(name)
-        if not isinstance(item, dict) or item.get("status") != expected or item.get("discovery_only") is not True or item.get("exact_page_validation_required") is not True:
+        allowed = {expected, "CONFIGURED_IN_SOURCE_COVERAGE"} if name == "publisher_owned_rss_atom" else {expected}
+        if not isinstance(item, dict) or item.get("status") not in allowed or item.get("discovery_only") is not True or item.get("exact_page_validation_required") is not True:
             raise ResearchExecutorError("PUBLISHER_DISCOVERY_CONFIG_INVALID")
     media = value.get("media_cloud")
     if not isinstance(media, dict) or media != {"status": "ADAPTER_READY_AUTH_NOT_CONFIGURED", "enabled": False}:
@@ -3330,7 +3792,7 @@ def searxng_search_adapter_from_config(path, *, source_classes_by_origin: dict[s
     )
 
 
-def discovery_adapter_from_config(root, *, fallback_extractor=None) -> ResearchAdapter | None:
+def discovery_adapter_from_config(root, *, fallback_extractor=None, guarded_transport=None) -> ResearchAdapter | None:
     """Build the optional bounded discovery chain; no backend is evidence."""
     publisher_states = publisher_discovery_states_from_config(root / "config" / "publisher-discovery.yaml")
     rss = rss_search_adapter_from_config(root / "config" / "open-discovery.yaml", source_coverage_path=root / "config" / "source-coverage.yaml")
@@ -3338,7 +3800,12 @@ def discovery_adapter_from_config(root, *, fallback_extractor=None) -> ResearchA
     searxng = searxng_search_adapter_from_config(root / "config" / "general-search.yaml", source_classes_by_origin=classes)
     gdelt = gdelt_doc_adapter_from_config(root / "config" / "gdelt-discovery.yaml")
     adapters = [item for item in (rss, searxng, gdelt) if item is not None]
-    if fallback_extractor is None:
+    if guarded_transport is not None:
+        for adapter in adapters:
+            adapter.guarded_transport = guarded_transport
+            adapter.store = guarded_transport.store
+            adapter.transport = lambda url, timeout, maximum: guarded_transport.fetch(url, timeout, maximum)[0]
+    if fallback_extractor is None and guarded_transport is None:
         from dragon.dynamic_browser import dynamic_extractor_from_config
         fallback_extractor = dynamic_extractor_from_config(root)
     if fallback_extractor is not None:
@@ -3353,16 +3820,22 @@ def discovery_adapter_from_config(root, *, fallback_extractor=None) -> ResearchA
     if not adapters:
         return None
     result = DiscoveryAdapterChain(adapters) if len(adapters) > 1 else adapters[0]
+    if guarded_transport is not None:
+        result.guarded_transport = guarded_transport
+        result.store = guarded_transport.store
     # Reporting only: these inactive capability states cannot issue a request
     # and cannot alter source or evidence classification.
     result.publisher_discovery_states = publisher_states
     return result
 
 
-def _classification(raw: dict, action: dict, seen_urls: set[str]) -> tuple[str, str | None, dict | None]:
+def _classification(raw: dict, action: dict, seen_urls: set[str], *, evidence_store=None) -> tuple[str, str | None, dict | None]:
+    action = _observed_action(action, raw)
     requested = str(raw.get("result_type") or "").upper()
     url = str(raw.get("canonical_url") or raw.get("url") or raw.get("discovered_url") or "").strip()
     canonical = normalize_url(url) if url else None
+    if raw.get("pilot_discovery_only") is True:
+        return "LEAD", canonical, {"state": "DISCOVERY_ONLY_INDEX", "reason": "PILOT_" + str(raw.get("pilot_qualification_state")), "canonical_url": canonical, "source_class": "unknown"}
     followup_target = normalize_url(str(action.get("target") or "")) if action.get("action_type") in FETCH_ACTIONS and action.get("target") else None
     if canonical and canonical in seen_urls and canonical != followup_target:
         return "DUPLICATE", canonical, None
@@ -3406,7 +3879,15 @@ def _classification(raw: dict, action: dict, seen_urls: set[str]) -> tuple[str, 
     event_skeleton = None
     if action.get("action_type") in FETCH_ACTIONS:
         event_skeleton = extract_event_skeleton(raw, action)
-        role_resolution = resolve_exact_source_role(raw, action, event_skeleton)
+        role_resolution = resolve_exact_source_role(raw, action, event_skeleton, evidence_store=evidence_store)
+        binding = role_resolution.get("issuer_verification") or {}
+        if binding.get("state") == "VERIFIED":
+            event_skeleton = {"state": "CONCRETE_EVENT", "title": raw.get("title"),
+                "actor": binding["issuer"] if binding["claim_kind"] == "PUBLICATION_EVENT" else None,
+                "action": binding["claim_kind"], "object": binding["claim"],
+                "reporting_institution": binding["issuer"], "reported_finding": binding["claim"],
+                "underlying_event_actor": None, "subject_entity": "EXACT_CLAIM_SUBJECT_ONLY",
+                "field_provenance": {"actor": "ORIGINAL_ISSUER_BINDING" if binding["claim_kind"] == "PUBLICATION_EVENT" else "UNDERLYING_ACTOR_UNRESOLVED"}}
         role_resolution["original_source_resolution"] = build_original_source_resolution(
             raw, action, skeleton=event_skeleton,
         )
@@ -3419,13 +3900,9 @@ def _classification(raw: dict, action: dict, seen_urls: set[str]) -> tuple[str, 
         }
         resolved_class = str(role_resolution.get("source_class") or "unknown").casefold()
         supplied_class = str(raw.get("source_class") or raw.get("source_type") or "unknown").casefold()
-        actor_first_context = bool(
-            action.get("actor_first_search") or action.get("actor_first_fetch")
-            or "ACTOR_FIRST" in str(action.get("query_intent") or "")
-        )
         if resolved_class in {"primary", "independent"}:
             raw["source_class"] = resolved_class
-        elif supplied_class in {"primary", "paper"} or (actor_first_context and supplied_class in {"official", "independent"}):
+        elif supplied_class in {"primary", "paper", "independent", "official"}:
             # A configured/search-labelled source class cannot override an
             # unresolved observed publisher/event relationship.
             raw["source_class"] = "unknown"
@@ -3539,8 +4016,46 @@ def _remember_unusable_route(state: dict, action: dict, observation: dict) -> No
         memory.append(entry)
 
 
-def _observation(action: dict, raw: dict, seen_urls: set[str]) -> dict:
-    result_class, canonical, validation = _classification(raw, action, seen_urls)
+def _observed_action(action: dict, raw: dict) -> dict:
+    """Keep routing intent auditable without attributing it to another host."""
+    route = action.get("source_route")
+    if not isinstance(route, dict):
+        return action
+    route_host = (urlsplit(str(route.get("url") or "")).hostname or str(route.get("canonical_domain") or "")).casefold().removeprefix("www.")
+    actual_host = (urlsplit(str(raw.get("final_url") or raw.get("canonical_url") or raw.get("url") or "")).hostname or "").casefold().removeprefix("www.")
+    compatible = bool(route_host and actual_host and (actual_host == route_host or actual_host.endswith("." + route_host)))
+    result = deepcopy(action)
+    result["requested_route"] = deepcopy(route)
+    result["route_identity_integrity"] = {
+        "state": "COMPATIBLE_HOST" if compatible else "AUTHORITY_RELATIONSHIP_UNRESOLVED",
+        "requested_route_host": route_host or None, "observed_host": actual_host or None,
+        "requested_url": action.get("target"),
+        "actual_url": raw.get("final_url") or raw.get("canonical_url") or raw.get("url"),
+    }
+    if not compatible:
+        # An unrelated redirect or historical malformed route cannot supply
+        # the observed publisher's authority, family or ownership identity.
+        for key in ("source_route", "source_family", "selected_source_family", "selected_authority_id", "authority_capability", "artifact_family"):
+            result[key] = None
+    return result
+
+
+def _observation(action: dict, raw: dict, seen_urls: set[str], *, evidence_store=None) -> dict:
+    raw = normalize_source_metadata(raw)
+    raw["requested_claim"] = deepcopy(action.get("requested_claim") or raw.get("requested_claim"))
+    action = _observed_action(action, raw)
+    result_class, canonical, validation = _classification(raw, action, seen_urls, evidence_store=evidence_store)
+    binding = ((validation or {}).get("source_role_resolution") or {}).get("issuer_verification") or {}
+    publication = binding.get("publication_provenance")
+    if binding.get("state") == "VERIFIED" and publication:
+        # Feed the reverified relationship into temporal/post-fetch gates.
+        # Preserve the extractor's own date record for audit; the linked
+        # publication timestamp is a distinct, explicitly attributed signal.
+        raw["document_publication_date"] = deepcopy(raw.get("publication_date"))
+        raw["publication_date"] = deepcopy(publication)
+        raw["published_at"] = publication["normalized"]
+        raw["article_metadata"] = {**(raw.get("article_metadata") or {}),
+            "publication_date": deepcopy(publication), "publisher": deepcopy(publication["publisher"])}
     title = _first_present(raw.get("title"), raw.get("claim"), raw.get("reason"))
     title_state = str(raw.get("title_state") or (raw.get("article_metadata") or {}).get("title_state") or ("TITLE_RESOLVED" if title else "TITLE_UNRESOLVED"))
     source_class = str(raw.get("source_class") or raw.get("source_type") or "unknown").lower()
@@ -3697,6 +4212,7 @@ def _observation(action: dict, raw: dict, seen_urls: set[str]) -> dict:
         "observation_id": observation_id,
         "kind": kind,
         "observation_class": result_class,
+        "pilot_discovery_only": raw.get("pilot_discovery_only") is True,
         "question_id": action["question_id"],
         "branch_id": action["branch_id"],
         "source_id": source_id if canonical else None,
@@ -3705,7 +4221,12 @@ def _observation(action: dict, raw: dict, seen_urls: set[str]) -> dict:
         "title": title,
         "title_state": title_state,
         "title_source": raw.get("title_source") or (raw.get("article_metadata") or {}).get("title_source"),
-        "published_at": raw.get("published_at") or raw.get("publication_date"),
+        "published_at": raw.get("published_at"),
+        "publication_date": deepcopy(raw.get("publication_date")),
+        "document_publication_date": deepcopy(raw.get("document_publication_date")),
+        "content_type": raw.get("content_type"),
+        "material_type": raw.get("material_type"),
+        "extraction_method": raw.get("extraction_method"),
         "observed_at": raw.get("retrieved_at") or raw.get("discovered_at"),
         # A search result has a URL but has not retrieved that URL.  This is
         # intentionally distinct from a hash-bound exact-page fetch.
@@ -3721,6 +4242,8 @@ def _observation(action: dict, raw: dict, seen_urls: set[str]) -> dict:
         "url_safety": url_safety,
         "source_trust_state": source_trust_state,
         "route_health": route_health,
+        "requested_route": deepcopy(action.get("requested_route")),
+        "route_identity_integrity": deepcopy(action.get("route_identity_integrity")),
         "route_scoped": bool(action.get("route_scoped")),
         "route_search_objective": action.get("route_search_objective"),
         "redirect_provenance": deepcopy(raw.get("transport")) if isinstance(raw.get("transport"), dict) else None,
@@ -3792,6 +4315,7 @@ def _observation(action: dict, raw: dict, seen_urls: set[str]) -> dict:
         "related_entities": list(raw.get("related_entities") or []),
         "related_event": raw.get("event_id"),
         "claim": str(raw.get("claim") or title or ""),
+        "requested_claim": deepcopy(action.get("requested_claim") or raw.get("requested_claim")),
         "claim_candidates": list(raw.get("claim_candidates") or []),
         "contradiction_candidates": list(raw.get("contradiction_candidates") or []),
         "relevance_status": "REJECTED" if result_class in {"IRRELEVANT", "DUPLICATE", "DEAD_END"} else "RETAINED",
@@ -3825,9 +4349,12 @@ def _observation(action: dict, raw: dict, seen_urls: set[str]) -> dict:
             "final_url": raw.get("final_url") or raw.get("canonical_url") or raw.get("url"),
             "page_title": raw.get("title"),
             "content_hash": raw.get("content_hash"),
+            "response_body_sha256": raw.get("response_body_sha256"),
+            "pilot_capsule": deepcopy(raw.get("pilot_capsule")) if isinstance(raw.get("pilot_capsule"), dict) else None,
             "language": raw.get("language"),
             "discovery_is_not_publication_evidence": True,
-            "originating_observation_id": action.get("originating_observation_id"),
+            "originating_observation_id": action.get("originating_observation_id") or action.get("listing_parent_observation_id"),
+            "listing_parent_observation_id": action.get("listing_parent_observation_id"),
             "outbound_link_type": action.get("outbound_link_type"),
             "actor_first": bool(action.get("actor_first_search") or action.get("actor_first_fetch")),
             "route_id": route.get("route_id") if route else None,
@@ -3868,6 +4395,7 @@ def build_event_bundles(
     bundles: list[dict] = []
     aliases: dict[str, str] = {}
     sources = {item.get("id"): item for item in source_records if isinstance(item, dict) and item.get("id")}
+    source_observations = {item.get("source_id"): item for item in observations if isinstance(item, dict) and item.get("source_id")}
     actions_by_need = {str(item.get("recovery_need_id") or ""): item for item in actions if isinstance(item, dict)}
     actions_by_id = {str(item.get("action_id")): item for item in actions if isinstance(item, dict) and item.get("action_id")}
 
@@ -3991,7 +4519,10 @@ def build_event_bundles(
         family = _publisher_family(observation)
         if family:
             bundle["publisher_families"].append(family)
-        if observation.get("verification_status") == "VALIDATED_EVIDENCE":
+        fixture_verified = bool((observation.get("provenance") or {}).get("fixture_verification"))
+        if (observation.get("verification_status") == "VALIDATED_EVIDENCE"
+                and observation.get("source_id") in sources
+                and (fixture_verified or (observation.get("post_fetch_qualification") or {}).get("state") == "ELIGIBLE_OBSERVATION")):
             role = "PRIMARY" if observation.get("source_class") in {"primary", "official", "paper"} else "INDEPENDENT" if observation.get("source_class") == "independent" else "UNKNOWN"
             role_detail = observation.get("source_role_resolution") if isinstance(observation.get("source_role_resolution"), dict) else {}
             publisher = ((observation.get("article_metadata") or {}).get("publisher") or {}).get("name") if isinstance((observation.get("article_metadata") or {}).get("publisher"), dict) else None
@@ -4029,6 +4560,18 @@ def build_event_bundles(
             continue
         primary = [item["source_id"] for item in bundle["source_roles"] if item["role"] == "PRIMARY"]
         independent = [item["source_id"] for item in bundle["source_roles"] if item["role"] == "INDEPENDENT"]
+        reused = [{"primary_source_id": left, "independent_source_id": right, "signal": signal}
+                  for left in primary for right in independent if left in sources and right in sources
+                  if (signal := shared_content_origin(sources[left], sources[right]))]
+        reused.extend({"primary_source_id": left, "independent_source_id": right, "signal": "RECIPROCAL_EXACT_PAGE_LINKS"}
+                      for left in primary for right in independent if left in source_observations and right in source_observations
+                      if mutually_linked_sources(source_observations[left], source_observations[right]))
+        if reused:
+            bundle["origin_overlap"] = reused
+            _mark_semantic_event_blocked(bundle, "SOURCE_ORIGIN_UNRESOLVED")
+            if bundle.get("state") != "EVENT_EVIDENCE_BLOCKED":
+                bundle.update(state="EVENT_EVIDENCE_PARTIAL", failure_reason="SOURCE_ORIGIN_UNRESOLVED")
+            continue
         candidate = {"title": bundle["event_skeleton"].get("title"), "facts": [bundle["event_skeleton"].get("title")], "primary_evidence_source_ids": primary, "independent_evidence_source_ids": independent}
         policy = candidate_evidence_policy(candidate, sources, section_id=bundle.get("desk"))
         actual = {item["role"] for item in bundle["source_roles"]}
@@ -4108,6 +4651,9 @@ def build_observation_snapshot(actions: list[dict], observations: list[dict], bu
         "directness": item.get("directness"), "content_hash": item.get("content_hash"), "event_skeleton": item.get("event_skeleton"),
         "event_state": item.get("event_state"), "provenance": item.get("provenance"),
         "extraction_status": item.get("extraction_status"), "article_metadata": item.get("article_metadata"),
+        "publication_date": item.get("publication_date"), "content_type": item.get("content_type"),
+        "material_type": item.get("material_type"), "structured_fields": item.get("structured_fields"),
+        "extraction_method": item.get("extraction_method"), "requested_claim": item.get("requested_claim"),
         "article_attribution": item.get("article_attribution"), "publisher_profile": item.get("publisher_profile"),
         "source_role_resolution": item.get("source_role_resolution"), "validation_state": item.get("validation_state"),
         "original_source_resolution": item.get("original_source_resolution"),
@@ -4235,6 +4781,8 @@ def build_research_yield_report(
             "institution_discovery_mode": action.get("institution_discovery_mode"),
             "source_class_selection_reason": action.get("source_class_selection_reason"),
             "current_process_context": action.get("current_process_context"),
+            "current_process_context_decision": action.get("current_process_context_decision"),
+            "current_process_context_scope": action.get("current_process_context_scope"),
             "source_class_memory_before": list(action.get("source_class_memory_before") or []),
             "route_scoped": bool(action.get("route_scoped")),
             "route_search_objective": action.get("route_search_objective"),
@@ -4547,7 +5095,7 @@ def build_research_yield_report(
         "breadth_gaps_closed": sum(item.startswith("BREADTH:") for item in closed),
         "leads_selected_for_followup": attrition_counts.get("SELECTED_FOR_FETCH", 0),
         "leads_skipped": attrition_counts.get("DISCOVERED_NOT_SELECTED", 0),
-        "trafilatura_successes": sum(item.get("extraction_status") == "FETCHED" and item.get("provenance", {}).get("action_id") in by_action for item in observations),
+        "trafilatura_successes": sum(item.get("extraction_status") == "FETCHED" and item.get("provenance", {}).get("action_id") in by_action and str(item.get("extraction_method") or (item.get("redirect_provenance") or {}).get("extraction_backend") or "").startswith("trafilatura") for item in observations),
         "extraction_failures": attrition_counts.get("EXTRACTION_FAILED", 0),
         "browser_fallback_candidates": attrition_counts.get("BROWSER_RENDER_REQUIRED", 0),
         "browser_fallback_executions": sum(item.get("extraction_method") == "crawl4ai" for item in observations),
@@ -4654,13 +5202,20 @@ def _source_patch(observation: dict, action: dict) -> dict | None:
         return None
     if observation["verification_status"] != "VALIDATED_EVIDENCE":
         return None
+    if not (observation.get("provenance") or {}).get("fixture_verification") and (observation.get("post_fetch_qualification") or {}).get("state") != "ELIGIBLE_OBSERVATION":
+        return None
+    requested_claim = observation.get("requested_claim") or {}
+    requested_supported = (observation.get("claim_support") or {}).get("support_type") == "DIRECT_SUPPORT"
+    if requested_claim.get("text") and not requested_supported and not (observation.get("provenance") or {}).get("fixture_verification"):
+        return None
     role_detail = observation.get("source_role_resolution") if isinstance(observation.get("source_role_resolution"), dict) else {}
     metadata_publisher = ((observation.get("article_metadata") or {}).get("publisher") or {}) if isinstance(observation.get("article_metadata"), dict) else {}
     return {
         "id": observation["source_id"], "url": observation["url"],
         "publisher": metadata_publisher.get("name") or observation["origin"], "title": observation["title"],
         "publication_date": observation["published_at"], "accessed_at": observation["observed_at"],
-        "source_type": source_type, "claim_supported": observation["claim"],
+        "source_type": source_type, "claim_supported": requested_claim.get("text") if requested_supported and requested_claim.get("text") else observation["claim"],
+        "requested_claim": deepcopy(requested_claim),
         "content_hash": observation["content_hash"],
         "extracted_text": observation.get("extracted_text"),
         "language": observation.get("provenance", {}).get("language"),
@@ -4690,7 +5245,7 @@ def _source_patch(observation: dict, action: dict) -> dict | None:
     }
 
 
-def replay_exact_source_roles(observations: list[dict], actions: list[dict]) -> tuple[list[dict], list[dict]]:
+def replay_exact_source_roles(observations: list[dict], actions: list[dict], *, evidence_store=None) -> tuple[list[dict], list[dict]]:
     """Re-evaluate captured exact pages using current deterministic role rules.
 
     This intentionally produces TEST_REPLAY_EVIDENCE diagnostics only.  It
@@ -4702,6 +5257,8 @@ def replay_exact_source_roles(observations: list[dict], actions: list[dict]) -> 
     action_by_id = {item.get("action_id"): item for item in actions if isinstance(item, dict)}
     sources = []
     for observation in replayed:
+        if observation.get("pilot_discovery_only"):
+            continue
         provenance = observation.get("provenance") if isinstance(observation.get("provenance"), dict) else {}
         action = action_by_id.get(provenance.get("action_id"))
         if not action or action.get("action_type") not in FETCH_ACTIONS:
@@ -4715,6 +5272,16 @@ def replay_exact_source_roles(observations: list[dict], actions: list[dict]) -> 
             "url": observation.get("url"), "canonical_url": observation.get("url"),
             "title": observation.get("title"), "title_state": observation.get("title_state"),
             "published_at": observation.get("published_at"), "text": text,
+            "publication_date": deepcopy(observation.get("publication_date")),
+            "content_type": observation.get("content_type") or (observation.get("redirect_provenance") or {}).get("content_type"),
+            # Legacy observations retained report shape but omitted transport
+            # MIME. Preserve that recorded shape without inventing a MIME type.
+            "pilot_capsule": deepcopy(observation.get("pilot_capsule") or provenance.get("pilot_capsule")),
+            "response_body_sha256": observation.get("response_body_sha256") or provenance.get("response_body_sha256"),
+            "material_type": observation.get("material_type") or ("CAPTURED_REPORT_DETAIL" if observation.get("page_type") == "REPORT_DETAIL" else None),
+            "structured_fields": deepcopy(observation.get("structured_fields")),
+            "links": deepcopy(observation.get("links") or []),
+            "requested_claim": deepcopy(action.get("requested_claim") or observation.get("requested_claim")),
             "content_hash": observation.get("content_hash"), "fetch_status": observation.get("extraction_status"),
             "source_class": observation.get("source_class") or "unknown", "claim": observation.get("claim"),
             "article_metadata": deepcopy(observation.get("article_metadata")) if isinstance(observation.get("article_metadata"), dict) else {},
@@ -4722,8 +5289,16 @@ def replay_exact_source_roles(observations: list[dict], actions: list[dict]) -> 
             "publisher_profile": deepcopy(observation.get("publisher_profile")) if isinstance(observation.get("publisher_profile"), dict) else {},
             "publisher": ((observation.get("article_metadata") or {}).get("publisher") or {}).get("name") if isinstance(observation.get("article_metadata"), dict) else None,
         }
-        skeleton = extract_event_skeleton(raw, action)
-        resolution = resolve_exact_source_role(raw, action, skeleton)
+        raw = normalize_source_metadata(raw)
+        action = _observed_action(action, raw)
+        observation.update({key: deepcopy(raw.get(key)) for key in ("published_at", "publication_date", "content_type", "material_type", "requested_claim", "article_metadata")})
+        observation["requested_route"] = deepcopy(action.get("requested_route"))
+        observation["route_identity_integrity"] = deepcopy(action.get("route_identity_integrity"))
+        observation["page_type"] = classify_page_type(raw, action=action)
+        observation["temporal_relevance"] = evaluate_temporal_relevance(raw, str(action.get("event_context", {}).get("research_date") or ""), exact_text=text)
+        _, _, native_validation = _classification(raw, action, set(), evidence_store=evidence_store)
+        skeleton = (native_validation or {}).get("event_skeleton") or extract_event_skeleton(raw, action)
+        resolution = (native_validation or {}).get("source_role_resolution") or resolve_exact_source_role(raw, action, skeleton, evidence_store=evidence_store)
         resolution["original_source_resolution"] = build_original_source_resolution(
             raw, action, skeleton=skeleton,
         )
@@ -4890,6 +5465,9 @@ class RoundActionBudget:
 
     def admit(self, action: dict) -> bool:
         identity = action["action_id"]
+        if len(self.executed) >= self.remaining_total_actions:
+            self.deferred.append({"action":deepcopy(action), "reason":"TOTAL_EXECUTION_CAP_EXHAUSTED"})
+            return False
         scheduled = identity in self.pending
         if (self.acquisition and identity == self.general_action_id and not self.acquisition.settled()):
             self.pending.discard(identity)
@@ -5035,7 +5613,7 @@ def execute_research_round(
                     acquisition.data['allowance_blockers'].append({'action_id':action['action_id'],
                         'job_id':job['job_id'], 'counter':counter, 'ceiling':ceiling,
                         'reason':'JOB_ACTION_ALLOWANCE_EXHAUSTED'})
-                defer_action(action, "JOB_ACTION_ALLOWANCE_EXHAUSTED")
+            defer_action(action, "JOB_ACTION_ALLOWANCE_EXHAUSTED")
             return
         if round_budget is not None and not round_budget.admit(action):
             return
@@ -5049,6 +5627,16 @@ def execute_research_round(
             strategy_counts[need_id] = max(strategy_counts.get(need_id, 0), int(action.get("strategy_count", 1)))
         try:
             attempt_started_at = datetime.now(timezone.utc).isoformat()
+            # Navigation supplies only the immediate captured parent. The
+            # canonical role resolver still verifies the exact attachment
+            # link, document identity, issuer and date from original bytes.
+            if action.get("navigation_parent_url"):
+                action.pop("publication_parent_reference", None)
+                parent = next((item for item in reversed(observations)
+                    if item.get("url") == action["navigation_parent_url"]), None)
+                reference = ((parent or {}).get("provenance") or {}).get("pilot_capsule")
+                if reference and getattr(adapter, "store", None) is not None:
+                    action["publication_parent_reference"] = deepcopy(reference)
             raw_results = adapter.execute(action)
         except ResearchExecutorError as exc:
             raw_results = [{"result_type": "DEAD_END", "reason": str(exc)}]
@@ -5073,7 +5661,7 @@ def execute_research_round(
             # attrition can distinguish fetch/extraction/browser states.
             if action.get("action_type") in FETCH_ACTIONS and action.get("target") and not (raw.get("canonical_url") or raw.get("url")):
                 raw = {**raw, "url": action["target"]}
-            observation = _observation(action, raw, seen_urls)
+            observation = _observation(action, raw, seen_urls, evidence_store=getattr(adapter, "store", None))
             if action.get("dynamic_recovery"):
                 observation["extraction_method"] = raw.get("extraction_method")
             observations.append(observation)
@@ -5205,6 +5793,7 @@ def execute_research_round(
             if observation.get("navigation_type") in NAVIGATION_PAGE_TYPES or observation.get("page_type") == "LISTING_PAGE":
                 child = select_listing_child_link(
                     raw,
+                    substantive_html_only=getattr(adapter, "guarded_transport", None) is not None,
                     semantic_target=action.get("target_editorial_function") or action.get("candidate_event_theme"),
                     edition_date=action.get("event_context", {}).get("research_date") if isinstance(action.get("event_context"), dict) else None,
                     expected_artifact_family=action.get("artifact_family") or action.get("expected_artifact_family"),
@@ -5257,6 +5846,12 @@ def execute_research_round(
                     observation["listing_resolution_state"] = "LISTING_NO_DETAIL_SELECTED"
                 else:
                     observation["listing_resolution_state"] = "MAXIMUM_NAVIGATION_DEPTH_REACHED"
+            elif int(action.get("navigation_depth", 0) or 0) < 2:
+                # Report landing pages can expose attachments without being indexes.
+                attachments = document_attachment_candidates(raw,
+                    expected_artifact_family=action.get("artifact_family") or action.get("expected_artifact_family"))
+                observation["artifact_candidates"] = deepcopy(attachments)
+                listing_children.extend((observation, child) for child in attachments if child["url"] not in seen_urls)
             if observation.get("event_state") == "EVENT_LEAD_DISCOVERY_ONLY":
                 skeleton = observation.get("event_skeleton") or {}
                 event_lead = {
@@ -5287,7 +5882,10 @@ def execute_research_round(
             if patch:
                 source_records.append(patch)
                 role = "PRIMARY" if patch["source_type"] in {"primary", "official", "paper"} else "INDEPENDENT"
-                if action.get("recovery_candidate_id") and patch["verification_status"] == "VALIDATED_EVIDENCE":
+                requested = action.get("requested_claim") if isinstance(action.get("requested_claim"), dict) else {}
+                scoped_claim = bool(str(requested.get("text") or "").strip())
+                fixture_verified = bool((observation.get("provenance") or {}).get("fixture_verification"))
+                if action.get("recovery_candidate_id") and patch["verification_status"] == "VALIDATED_EVIDENCE" and (scoped_claim or fixture_verified):
                     updates.append({
                         "candidate_id": action["recovery_candidate_id"], "source_id": patch["id"],
                         "role": role, "recovery_need_id": action.get("recovery_need_id"),
@@ -5354,6 +5952,9 @@ def execute_research_round(
             if state["lead_followups"] >= child_cap:
                 listing_observation["listing_resolution_state"] = "CHILD_FOLLOWUP_BUDGET_EXHAUSTED"
                 listing_observation["listing_resolution_reason"] = "FOLLOWUP_BUDGET_EXHAUSTED"
+                defer_action({**action, "target": child["url"],
+                    "action_id": _stable_id("ACT", action["action_id"], "LISTING_CHILD", child["url"])},
+                    "FOLLOWUP_BUDGET_EXHAUSTED")
                 continue
             child_action = {
                 **action,
@@ -5362,6 +5963,7 @@ def execute_research_round(
                 "expected_result_type": "EXTRACTED_SOURCE", "lead_followup": True,
                 "discovery_only": False, "navigation_depth": 2,
                 "navigation_parent_url": listing_observation.get("url"),
+                "navigation_candidate": deepcopy(child.get("publication_link") or child),
                 "listing_temporal_context": deepcopy(listing_observation.get("temporal_relevance")),
                 "navigation_type": listing_observation.get("navigation_type"),
                 "expected_artifact_family": action.get("artifact_family") or action.get("expected_artifact_family"),
@@ -5479,6 +6081,20 @@ def execute_research_round(
                     "channel_fallback": None,
                 }
                 run_action(fallback_action)
+
+        if acquisition and action.get('acquisition_path_id'):
+            # Run declared channel/dynamic recovery before deciding that the
+            # selected path is exhausted. This records acquisition failure only;
+            # fetched alternatives still pass every normal evidence gate.
+            terminal = (action['action_type'] in FETCH_ACTIONS and bool(raw_results)
+                and all(str(r.get('result_type') or '').upper() == 'DEAD_END'
+                        and r.get('reason') in TERMINAL_ACQUISITION_FAILURES
+                        and not ((r.get('text') or r.get('extracted_text')) and r.get('content_hash'))
+                        for r in raw_results))
+            acquisition.settle_transport_failure(action,
+                [r['reason'] for r in raw_results] if terminal else (),
+                remaining_capacity=round_budget.remaining_total_actions - len(round_budget.executed),
+                remaining_epoch_capacity=round_budget.maximum - len(round_budget.executed))
 
     for action in planned[: config["executor"]["maximum_actions_per_round"]]:
         run_action(action)
@@ -5638,6 +6254,26 @@ def execute_research_round(
     # Redispatch rebuilds this same logical round from the original job and
     # accumulated observations. Counters carry forward; round advances once.
     advanced = advance_research_job(job, results, config)
+    # Material yield does not establish source exhaustion. Record the finite
+    # known set separately from capability, access and resource limitations.
+    attempted_urls = {a.get("target") for a in executed if a.get("action_type") in FETCH_ACTIONS}
+    known_candidates = {c["url"] for o in observations for c in o.get("artifact_candidates", []) if c.get("url")}
+    pending_urls = sorted(known_candidates - attempted_urls)
+    access_failures = sorted({str(o.get("reason")) for o in observations
+        if any(code in str(o.get("reason")) for code in ("HTTP_", "BLOCKED", "TIMEOUT", "FAILED_UNKNOWN"))})
+    continuation = {
+        "known_candidate_urls": sorted(known_candidates), "unattempted_candidate_urls": pending_urls,
+        "known_candidates_exhausted": bool(known_candidates) and not pending_urls,
+        "source_universe_exhausted": False, "access_failures": access_failures,
+        "search_capability": "UNAVAILABLE" if getattr(adapter, "search_available", None) is False else "NOT_ESTABLISHED",
+        "deferred_actions": deepcopy(unexecuted_actions),
+        "state": "KNOWN_CANDIDATES_PENDING" if pending_urls else
+                 "RESOURCE_LIMIT" if unexecuted_actions else
+                 "SOURCE_ACCESS_LIMITED" if access_failures else
+                 "SEARCH_CAPABILITY_UNAVAILABLE" if getattr(adapter, "search_available", None) is False else
+                 "PLANNER_NO_NEXT_ACTION" if advanced.get("stop_condition") in {"RESEARCH_ACTIONS_UNRESOLVED", "PLANNER_NO_NEXT_QUESTION"} else "ROUND_COMPLETED",
+    }
+    advanced["research_continuation"] = continuation
     state["seen_urls"] = sorted(seen_urls)
     state["seen_origins"] = sorted(set(state["seen_origins"]))
     state["actions_executed"] = int(state.get("actions_executed", 0)) + len(executed) - previous_count
@@ -5673,6 +6309,7 @@ def execute_research_round(
         "schema_version": 1,
         "status": "EXECUTED",
         "job": advanced,
+        "research_continuation": continuation,
         "actions": executed,
         "observations": observations,
         **({"lead_evaluations": lead_evaluations, "unexecuted_actions": unexecuted_actions,
@@ -5793,10 +6430,11 @@ def apply_executor_results_to_packet(packet: dict, execution: dict) -> dict:
             for candidate in [*section.get("candidates", []), *section.get("recovery_candidates", [])]:
                 if candidate.get("id") != update["candidate_id"]:
                     continue
-                candidate.setdefault("discovery_source_ids", []).append(update["source_id"])
-                candidate.setdefault("verification_source_ids", []).append(update["source_id"])
                 field = "primary_evidence_source_ids" if update["role"] == "PRIMARY" else "independent_evidence_source_ids"
-                candidate.setdefault(field, []).append(update["source_id"])
+                for name in ("discovery_source_ids", "verification_source_ids", field):
+                    values = candidate.setdefault(name, [])
+                    if update["source_id"] not in values:
+                        values.append(update["source_id"])
                 candidate["recovery_revalidated"] = True
     for discovery in execution["source_packet_patch"].get("candidate_discoveries", []):
         # Do not trust a malformed/out-of-band patch to bypass the categorical
@@ -5858,6 +6496,8 @@ def apply_executor_results_to_packet(packet: dict, execution: dict) -> dict:
             if role_field and source_id not in candidate[role_field]:
                 candidate[role_field].append(source_id)
     sources = {item["id"]: item for item in value.get("sources", [])}
+    recovery_actions = {item["action_id"]: item for item in execution.get("actions", [])
+                        if item.get("recovery_candidate_id") and item.get("action_type") in FETCH_ACTIONS}
     for section in value.get("sections", []):
         for candidate in [*section.get("candidates", []), *section.get("recovery_candidates", [])]:
             primary = [
@@ -5883,6 +6523,55 @@ def apply_executor_results_to_packet(packet: dict, execution: dict) -> dict:
                 "status": "ELIGIBLE" if not issues else "INELIGIBLE",
                 "issues": issues,
             }
+            # A recovered existing candidate may gain a semantic assignment
+            # only from a separately stated candidate fact that the exact
+            # recovery page directly supports.  Do not classify a provider
+            # headline, an unrelated passage, or fixture verification.
+            if not issues and candidate.get("recovery_revalidated"):
+                known = validated_function_names(candidate)
+                facts = {str(fact).strip() for fact in candidate.get("facts", []) if isinstance(fact, str) and fact.strip()}
+                for observation in execution.get("observations", []):
+                    provenance = observation.get("provenance") or {}
+                    action = recovery_actions.get(provenance.get("action_id"))
+                    source = sources.get(observation.get("source_id")) or {}
+                    support = observation.get("claim_support") or {}
+                    claim = (observation.get("requested_claim") or {}).get("text")
+                    source_body_hash = (source.get("provenance") or {}).get("response_body_sha256")
+                    observed_body_hash = provenance.get("response_body_sha256")
+                    try:
+                        same_url = bool(source.get("url") and observation.get("url") and normalize_url(source["url"]) == normalize_url(observation["url"]))
+                    except (TypeError, ValueError):
+                        same_url = False
+                    if (not action or action.get("recovery_candidate_id") != candidate.get("id")
+                            or not isinstance(claim, str) or claim.strip() not in facts
+                            or (action.get("requested_claim") or {}).get("text") != claim
+                            or claim.strip().casefold() == str(candidate.get("title") or "").strip().casefold()
+                            or observation.get("source_id") not in set(primary + independent)
+                            or observation.get("validation_state") != "VALIDATED_EVIDENCE"
+                            or (observation.get("post_fetch_qualification") or {}).get("state") != "ELIGIBLE_OBSERVATION"
+                            or provenance.get("fixture_verification")
+                            or support.get("support_type") != "DIRECT_SUPPORT" or not support.get("passage") or not support.get("locator")
+                            or (observation.get("temporal_relevance") or {}).get("active_on_edition_date") is not True
+                            or observation.get("evidence_relation") != "SUPPORTS" or observation.get("directness") != "DIRECT_STATEMENT"
+                            or not source.get("content_hash") or source.get("content_hash") != observation.get("content_hash")
+                            or not same_url
+                            or ((source_body_hash or observed_body_hash) and (not source_body_hash or source_body_hash != observed_body_hash))
+                            or hashlib.sha256(str(observation.get("extracted_text") or "").encode("utf-8")).hexdigest() != observation.get("content_hash")):
+                        continue
+                    evidence_ids = [observation["source_id"]]
+                    # The verified fact itself must contain the semantic
+                    # signal; an unsupported title cannot supply it.
+                    fact_functions = classify_event_functions(title="Verified source fact", facts=[claim], evidence_source_ids=evidence_ids, exact_page_validated=True)
+                    assignments = classify_event_functions(title=candidate.get("title"), facts=[claim], evidence_source_ids=evidence_ids, exact_page_validated=True)
+                    fact_names = {item["function"] for item in fact_functions}
+                    for assignment in assignments:
+                        if assignment["function"] not in fact_names or assignment["function"] in known:
+                            continue
+                        assignment["grounding_method"] = "QUALIFIED_RECOVERY_OBSERVATION_V1"
+                        assignment["evidence_passages"] = [{"source_id": observation["source_id"], "observation_id": observation.get("observation_id"),
+                            "locator": deepcopy(support["locator"]), "passage": support["passage"]}]
+                        candidate.setdefault("editorial_functions", []).append(assignment)
+                        known.add(assignment["function"])
             if (
                 candidate["evidence_eligibility"]["status"] == "ELIGIBLE"
                 and candidate in section.get("candidates", [])

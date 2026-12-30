@@ -1,4 +1,7 @@
 from pathlib import Path
+import hashlib
+
+import pytest
 
 from dragon.deep_research import create_lead, load_deep_research_config, start_research_job
 from dragon.deep_research_executor import _actor_first_query, _select_actor_first_candidate, execute_research_round
@@ -257,7 +260,8 @@ def test_explicit_official_link_recovery_consumes_one_existing_followup_slot() -
     assert result["provenance_recovery"]["official_links_selected"] == 1
 
 
-def test_navigation_link_failure_opens_bounded_actor_first_discovery() -> None:
+@pytest.mark.parametrize("configured", [False, True])
+def test_navigation_link_failure_opens_bounded_actor_first_discovery(configured) -> None:
     lead = create_lead(
         desk="investigations", topic="election oversight", discovery_source={"url": "https://signal.example/lead"},
         observed_at="2026-09-13T07:00:00Z", reason_interesting="fixture", geography=["Morocco"],
@@ -300,12 +304,22 @@ def test_navigation_link_failure_opens_bounded_actor_first_discovery() -> None:
             if value.get("action_type") == "SEARCH_OFFICIAL_SOURCE":
                 return [{"url": "https://prosecution.gov.ma/directive-2026", "title": "Public Prosecution announced directive", "snippet": "directive monitoring election complaints", "source_class": "unknown"}]
             if target == "https://prosecution.gov.ma/directive-2026":
-                return [{
+                body = "Public Prosecution announced directive ordering monitoring and complaint handling during the election period. " * 8
+                page = {
                     "url": target, "canonical_url": target, "title": "Public Prosecution announced directive",
-                    "text": "Public Prosecution announced a directive ordering monitoring and complaint handling during the election period. " * 8,
-                    "published_at": "2026-09-10", "fetch_status": "FETCHED", "content_hash": "d" * 64,
-                    "source_class": "unknown", "publisher": "Public Prosecution", "article_metadata": {"publisher": {"name": "Public Prosecution", "canonical_domain": "prosecution.gov.ma"}},
-                }]
+                    "text": body, "published_at": "2026-09-10", "fetch_status": "FETCHED",
+                    "content_hash": hashlib.sha256(body.encode()).hexdigest(),
+                    "source_class": "unknown", "publisher": "Public Prosecution",
+                    "article_metadata": {"publisher": {"name": "Public Prosecution", "canonical_domain": "prosecution.gov.ma"}},
+                }
+                if configured:
+                    # Simulate a separately configured authority, never a role verdict.
+                    page["publisher_profile"] = {
+                        "canonical_domain": "prosecution.gov.ma", "canonical_publisher_name": "Public Prosecution",
+                        "identity_state": "PUBLISHER_PROFILE_RESOLVED",
+                        "identity_provenance": "CONFIGURED_AUTHORITY_RESOLUTION",
+                    }
+                return [page]
             return [{"result_type": "DEAD_END", "reason": "UNEXPECTED_FIXTURE_ACTION"}]
 
     adapter = Adapter()
@@ -316,6 +330,10 @@ def test_navigation_link_failure_opens_bounded_actor_first_discovery() -> None:
     assert actor_actions and actor_actions[0].get("search_language") == "auto"
     assert any(item.get("target") == "https://prosecution.gov.ma/directive-2026" for item in adapter.actions)
     exact = [item for item in result["observations"] if item.get("url") == "https://prosecution.gov.ma/directive-2026" and item.get("extraction_status") == "FETCHED"]
+    if not configured:
+        assert exact and exact[0]["source_class"] == "unknown"
+        assert exact[0]["verification_status"] != "VALIDATED_EVIDENCE"
+        return
     assert exact and exact[0]["source_class"] == "primary", exact
     assert exact[0]["verification_status"] == "VALIDATED_EVIDENCE"
 

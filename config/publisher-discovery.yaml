@@ -3,7 +3,7 @@
 # and discovery semantics are explicitly configured and tested.
 version: 1
 publisher_owned_rss_atom:
-  status: ADAPTER_READY_NO_CONFIGURED_FEEDS
+  status: CONFIGURED_IN_SOURCE_COVERAGE
   discovery_only: true
   exact_page_validation_required: true
 publisher_owned_sitemaps:

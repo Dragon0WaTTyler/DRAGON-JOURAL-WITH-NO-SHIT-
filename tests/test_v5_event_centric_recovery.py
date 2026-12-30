@@ -94,7 +94,7 @@ def test_gdelt_config_is_optional_and_does_not_replace_other_channels(tmp_path: 
 
 def test_publisher_feed_sitemap_and_media_cloud_states_are_explicit_and_non_evidence() -> None:
     states = publisher_discovery_states_from_config(ROOT / "config" / "publisher-discovery.yaml")
-    assert states["publisher_owned_rss_atom"]["status"] == "ADAPTER_READY_NO_CONFIGURED_FEEDS"
+    assert states["publisher_owned_rss_atom"]["status"] == "CONFIGURED_IN_SOURCE_COVERAGE"
     assert states["publisher_owned_sitemaps"]["status"] == "ADAPTER_READY_NO_CONFIGURED_SITEMAPS"
     assert states["media_cloud"]["status"] == "ADAPTER_READY_AUTH_NOT_CONFIGURED"
     assert all(item.get("discovery_only", True) for name, item in states.items() if name != "media_cloud")
@@ -242,7 +242,7 @@ def test_bounded_followup_inspects_both_missing_semantic_functions() -> None:
     assert {item["_followup_need"] for item in selected} == {"need-a", "need-s"}
 
 
-def test_validated_page_without_discernible_event_cannot_propose_breadth_candidate() -> None:
+def test_unresolved_page_without_discernible_event_cannot_propose_breadth_candidate() -> None:
     need = {
         "need_id": "BREADTH:NEED_DISTINCT_EVENT:1", "kind": "NEED_DISTINCT_EVENT", "max_attempts": 1,
         "query_context": {"research_date": "2026-09-11"},
@@ -261,8 +261,10 @@ def test_validated_page_without_discernible_event_cannot_propose_breadth_candida
     }
     execution = execute_research_round(job, FixtureResearchAdapter({action["action_id"]: [raw]}), CONFIG, actions=[action])
     observation = execution["observations"][0]
-    assert observation["verification_status"] == "VALIDATED_EVIDENCE"
-    assert observation["event_proposal_rejection"] == "NO_DISCERNIBLE_EVENT"
+    assert observation["verification_status"] == "EXTRACTED_NOT_VERIFIED"
+    assert observation["source_role_resolution"]["reason"] == "EVENT_MATCH_UNRESOLVED"
+    assert observation["source_class"] == "unknown"
+    assert not execution["source_packet_patch"]["sources"]
     assert execution["source_packet_patch"]["candidate_discoveries"] == []
 
 

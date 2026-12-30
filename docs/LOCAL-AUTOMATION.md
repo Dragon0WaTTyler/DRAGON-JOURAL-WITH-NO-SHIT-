@@ -11,6 +11,11 @@ advance the same run.
 This document is authoritative for V5 operation. It describes the target while
 V4 remains available as a temporary fallback during staged migration.
 
+The daily production start/deadline do not constrain owner-initiated isolated
+research acceptance. Its separate, single-use manual window is defined in
+`ISOLATED-ACCEPTANCE.md`; it uses the existing research pipeline, grants no
+scheduler authority, and cannot demonstrate production deadline compliance.
+
 ## Commands
 
 ```text

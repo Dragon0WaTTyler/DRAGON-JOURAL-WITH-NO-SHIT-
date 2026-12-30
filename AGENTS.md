@@ -109,3 +109,14 @@ status truthful. Do not delete old cloud infrastructure until local replacement
 capability passes the full acceptance plan. Code owns state, files, schemas,
 retries, validation, rendering, hashes, locking, logging, scheduling, and
 delivery orchestration; AI providers own judgment-heavy editorial work.
+
+## Development synchronization
+
+Follow [the repository workflow](docs/REPOSITORY-SYNC.md). Record the fetched
+base SHA, scope, dedicated worktree, test results, reviewed commit and final
+disposition for each task. Run `python scripts/sync_health.py` at start and
+handoff. Report local-only work and explain private exceptions. Before any
+publication require the commit-bound ledger and receipt gate, explicit owner
+authorization, review of every outgoing object and independent read-back.
+Never push a private integration lineage. Source synchronization conveys no
+production acceptance or cutover authority.

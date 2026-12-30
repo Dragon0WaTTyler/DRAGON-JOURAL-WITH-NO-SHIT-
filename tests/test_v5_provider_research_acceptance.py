@@ -5,12 +5,14 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
 
 from dragon.provider_research_acceptance import (
     OneShotProviderResearch,
+    audit_live_provider_gates,
     build_provider_research_acceptance_orchestrator,
     run_provider_research_acceptance,
 )
@@ -26,6 +28,11 @@ from dragon.research_acceptance import (
 
 ROOT = Path(__file__).resolve().parents[1]
 DATE = "2099-12-28"
+
+
+@pytest.fixture(autouse=True)
+def _host_independent_repository(offline_acceptance_root, monkeypatch):
+    monkeypatch.setattr(__import__(__name__, fromlist=["ROOT"]), "ROOT", offline_acceptance_root)
 
 
 def _source(identifier: str, source_type: str, origin: str) -> dict:
@@ -386,6 +393,44 @@ def test_provider_claimed_verification_is_clamped_until_independent_retrieval(tm
     assert raw["sources"][0]["verification_status"] == "VALIDATED_EVIDENCE"
     assert returned["sources"][0]["verification_status"] == "PROVIDER_REPORTED"
     assert normalized["sources"][0]["verification_status"] == "PROVIDER_REPORTED"
+
+
+def test_live_provider_gate_fails_closed_with_safe_search_diagnostics(monkeypatch, tmp_path):
+    docker_runtime = [{"Id": "fixture-id", "Name": "/searxng", "State": {
+        "Running": True, "Health": {"Status": "healthy"},
+    }}]
+
+    def fake_run(args, **_kwargs):
+        if args[:2] == ["docker", "ps"]:
+            return SimpleNamespace(stdout="fixture-id\n")
+        if args[:2] == ["docker", "inspect"]:
+            return SimpleNamespace(stdout=json.dumps(docker_runtime))
+        raise AssertionError(f"unexpected subprocess: {args}")
+
+    monkeypatch.setattr("dragon.provider_research_acceptance.subprocess.run", fake_run)
+    dead_end = [{
+        "result_type": "DEAD_END", "reason": "SEARXNG_NO_MATCHES", "diagnostic": "UPSTREAM_ENGINES_UNRESPONSIVE",
+        "backend_counts": {"raw_results": 0, "parsed_results": 0, "filtered_results": 0},
+        "upstream_errors": [{"engine": "brave", "failure_class": "RATE_LIMITED"}],
+    }]
+    monkeypatch.setattr(
+        "dragon.provider_research_acceptance.searxng_search_adapter_from_config",
+        lambda *_args, **_kwargs: SimpleNamespace(base_url="http://127.0.0.1:8088", execute=lambda _action: dead_end),
+    )
+
+    class NeverCalledProvider:
+        def prepare_research_request(self, *_args):
+            raise AssertionError("provider schema preflight must not run after failed search probe")
+        def healthcheck(self):
+            raise AssertionError("provider healthcheck must not run after failed search probe")
+
+    with pytest.raises(ResearchAcceptanceError) as failure:
+        audit_live_provider_gates(tmp_path, NeverCalledProvider())
+    assert failure.value.code == "BLOCKED_PRE_PROVIDER"
+    assert "SEARXNG_NO_MATCHES" in str(failure.value)
+    assert "UPSTREAM_ENGINES_UNRESPONSIVE" in str(failure.value)
+    assert "raw_results" in str(failure.value)
+    assert "RATE_LIMITED" in str(failure.value)
 
 
 def test_provider_execution_failure_is_recorded_once_without_a_packet(monkeypatch):

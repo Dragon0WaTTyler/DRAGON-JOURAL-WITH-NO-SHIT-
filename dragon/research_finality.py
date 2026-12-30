@@ -13,7 +13,7 @@ from dragon.deep_research_executor import FETCH_ACTIONS, _publisher_family, plan
 from dragon.editorial_functions import classify_event_functions, validated_function_names
 from dragon.evidence_policy import candidate_evidence_policy
 from dragon.provider_targeting import HARD_TARGET_SECTIONS
-from dragon.source_intelligence import build_source_intelligence
+from dragon.source_intelligence import build_source_intelligence, shared_content_origin, mutually_linked_sources, normalize_url
 
 
 LANES = ("ACCOUNTABILITY", "SERVICE")
@@ -64,6 +64,70 @@ def _time(value: object) -> float | None:
         return None
 
 
+def _source_observation_bound(observation: dict, sources: dict) -> bool:
+    """Require the exact source record and reject conflicting artifact identities."""
+    source = sources.get(observation.get("source_id"))
+    if not isinstance(source, dict):
+        return False
+    expected_hash = source.get("content_hash")
+    if expected_hash and expected_hash != observation.get("content_hash"):
+        return False
+    source_url, observed_url = source.get("url"), observation.get("url")
+    if source_url and observed_url:
+        try:
+            if normalize_url(str(source_url)) != normalize_url(str(observed_url)):
+                return False
+        except (TypeError, ValueError):
+            return False
+    source_provenance = source.get("provenance") if isinstance(source.get("provenance"), dict) else {}
+    observation_provenance = observation.get("provenance") if isinstance(observation.get("provenance"), dict) else {}
+    body_hash = source_provenance.get("response_body_sha256")
+    observed_body_hash = observation_provenance.get("response_body_sha256")
+    if body_hash or observed_body_hash:
+        if not body_hash or body_hash != observed_body_hash or not expected_hash:
+            return False
+        extracted = str(observation.get("extracted_text") or "")
+        if hashlib.sha256(extracted.encode("utf-8")).hexdigest() != observation.get("content_hash"):
+            return False
+    return True
+
+
+def _grounded_function_names(item: dict, source_ids: set, observations: list[dict] | None = None) -> set[str]:
+    """Validate each classification and its own evidence as one record."""
+    grounded = set()
+    for function in item.get("editorial_functions", []):
+        if not isinstance(function, dict):
+            continue
+        evidence = function.get("evidence_source_ids")
+        if not isinstance(evidence, list) or not evidence or not all(isinstance(s, str) and s for s in evidence):
+            continue
+        if "evidence_passages" in function or function.get("grounding_method") == "QUALIFIED_RECOVERY_OBSERVATION_V1":
+            passages = function.get("evidence_passages")
+            if not isinstance(passages, list) or not passages or observations is None:
+                continue
+            def matches(proof: object) -> bool:
+                if not isinstance(proof, dict) or proof.get("source_id") not in evidence:
+                    return False
+                for observation in observations:
+                    support = observation.get("claim_support") or {}
+                    claim = (observation.get("requested_claim") or {}).get("text")
+                    if (observation.get("source_id") == proof.get("source_id")
+                            and observation.get("observation_id") == proof.get("observation_id")
+                            and support.get("support_type") == "DIRECT_SUPPORT"
+                            and support.get("passage") == proof.get("passage")
+                            and support.get("locator") == proof.get("locator")
+                            and function.get("supporting_event_facts") == [claim]):
+                        derived = classify_event_functions(title="Verified source fact", facts=[claim],
+                            evidence_source_ids=[observation["source_id"]], exact_page_validated=True)
+                        return function.get("function") in validated_function_names({"editorial_functions": derived})
+                return False
+            if not all(matches(proof) for proof in passages) or {proof.get("source_id") for proof in passages} != set(evidence):
+                continue
+        if set(evidence) <= source_ids:
+            grounded.update(validated_function_names({"editorial_functions": [function]}))
+    return grounded
+
+
 def _events(packet: dict, observations: list[dict], epochs: list[dict]) -> dict[str, list[str]]:
     """Consume the existing gates; provider role labels alone cannot validate."""
     result = {lane: set() for lane in LANES}
@@ -87,6 +151,7 @@ def _events(packet: dict, observations: list[dict], epochs: list[dict]) -> dict[
             for role in policy["required_roles"]:
                 ids = candidate.get("primary_evidence_source_ids" if role == "PRIMARY" else "independent_evidence_source_ids", [])
                 exact = [o for o in observations if o.get("source_id") in ids
+                         and _source_observation_bound(o, sources)
                          and o.get("validation_state") == "VALIDATED_EVIDENCE"
                          and o.get("extraction_status") in {"FETCHED", "RETRIEVED"}
                          and o.get("content_hash") and o.get("extracted_text")
@@ -94,6 +159,9 @@ def _events(packet: dict, observations: list[dict], epochs: list[dict]) -> dict[
                          and (o.get("source_role_resolution") or {}).get("evidence_role") == role
                          and o.get("evidence_relation") == "SUPPORTS"
                          and o.get("directness") == "DIRECT_STATEMENT"
+                         and (not isinstance(o.get("post_fetch_qualification"), dict)
+                              or o["post_fetch_qualification"].get("state") == "ELIGIBLE_OBSERVATION"
+                              or (o.get("provenance") or {}).get("fixture_verification"))
                          and (role != "INDEPENDENT" or (o.get("source_role_resolution") or {}).get("independence_state") == "INDEPENDENT_ORIGINAL_REPORTING")]
                 if not exact:
                     break
@@ -103,15 +171,23 @@ def _events(packet: dict, observations: list[dict], epochs: list[dict]) -> dict[
                     continue
                 if len({_publisher_family(o) for o in selected}) != len(selected) or any(not _publisher_family(o) for o in selected):
                     continue
+                if any(shared_content_origin(left, right) or mutually_linked_sources(left, right) for index, left in enumerate(selected) for right in selected[index + 1:]):
+                    continue
                 # Classifier assignments must be backed by the observed pages,
                 # not by a provider's headline or declared semantic function.
-                linked_ids = {o.get("source_id") for o in observations
-                              if o.get("validation_state") == "VALIDATED_EVIDENCE"
+                linked_observations = [o for o in observations
+                              if _source_observation_bound(o, sources)
+                              and o.get("validation_state") == "VALIDATED_EVIDENCE"
+                              and o.get("extraction_status") in {"FETCHED", "RETRIEVED"}
+                              and (not isinstance(o.get("post_fetch_qualification"), dict)
+                                   or o["post_fetch_qualification"].get("state") == "ELIGIBLE_OBSERVATION"
+                                   or (o.get("provenance") or {}).get("fixture_verification"))
                               and (o.get("temporal_relevance") or {}).get("active_on_edition_date") is True
                               and o.get("evidence_relation") == "SUPPORTS" and o.get("directness") == "DIRECT_STATEMENT"
-                              and o.get("content_hash") and o.get("extracted_text")}
-                grounded = {f["function"] for f in candidate.get("editorial_functions", [])
-                            if set(f.get("evidence_source_ids", [])) <= linked_ids}
+                              and o.get("content_hash") and o.get("extracted_text")]
+                linked_ids = {o.get("source_id") for o in linked_observations}
+                candidate_ids = set(candidate.get("primary_evidence_source_ids") or []) | set(candidate.get("independent_evidence_source_ids") or [])
+                grounded = _grounded_function_names(candidate, linked_ids & candidate_ids, linked_observations)
                 key = f"{section.get('section_id')}:{candidate['id']}"
                 event_id = event_map.get(key, key)
                 for lane in functions & grounded & set(LANES):
@@ -125,9 +201,14 @@ def _events(packet: dict, observations: list[dict], epochs: list[dict]) -> dict[
         evidence_ids = set(bundle.get("evidence_ids") or [])
         exact = [o for o in observations if o.get("observation_id") in observation_ids and o.get("source_id") in evidence_ids]
         if not exact or {o.get("source_id") for o in exact} != evidence_ids or any(
+            not _source_observation_bound(o, sources)
+            or
             o.get("validation_state") != "VALIDATED_EVIDENCE"
             or not o.get("content_hash") or not o.get("extracted_text")
             or o.get("evidence_relation") != "SUPPORTS" or o.get("directness") != "DIRECT_STATEMENT"
+            or (isinstance(o.get("post_fetch_qualification"), dict)
+                and o["post_fetch_qualification"].get("state") != "ELIGIBLE_OBSERVATION"
+                and not (o.get("provenance") or {}).get("fixture_verification"))
             or (o.get("temporal_relevance") or {}).get("active_on_edition_date") is not True for o in exact
         ):
             continue
@@ -135,10 +216,22 @@ def _events(packet: dict, observations: list[dict], epochs: list[dict]) -> dict[
         required_roles = set((bundle.get("evidence_policy") or {}).get("required_roles") or [])
         if not required_roles or not required_roles <= {r.get("role") for r in roles}:
             continue
+        if any(not any(o.get("source_id") == role.get("source_id")
+                       and (o.get("source_role_resolution") or {}).get("evidence_role") == role.get("role")
+                       and _publisher_family(o) and _publisher_family(o) == role.get("publisher_family")
+                       and (role.get("role") != "INDEPENDENT"
+                            or (o.get("source_role_resolution") or {}).get("independence_state") == "INDEPENDENT_ORIGINAL_REPORTING")
+                       for o in exact) for role in roles if role.get("role") in {"PRIMARY", "INDEPENDENT"}):
+            continue
         if any(r.get("role") == "INDEPENDENT" and r.get("independence_state") != "INDEPENDENT_ORIGINAL_REPORTING" for r in roles):
             continue
         families = [{r.get("publisher_family") for r in roles if r.get("role") == role} for role in ("PRIMARY", "INDEPENDENT")]
         if families[0] & families[1]:
+            continue
+        primary_ids = {r.get("source_id") for r in roles if r.get("role") == "PRIMARY"}
+        independent_ids = {r.get("source_id") for r in roles if r.get("role") == "INDEPENDENT"}
+        if any(shared_content_origin(left, right) or mutually_linked_sources(left, right) for left in exact for right in exact
+               if left.get("source_id") in primary_ids and right.get("source_id") in independent_ids):
             continue
         identity = bundle.get("event_id") or bundle.get("event_lead_id")
         if not identity:
@@ -146,7 +239,8 @@ def _events(packet: dict, observations: list[dict], epochs: list[dict]) -> dict[
         mapped = next((event_map.get(f"{s.get('section_id')}:{c.get('id')}")
                        for s in packet.get("sections", []) for c in s.get("candidates", [])
                        if c.get("event_id") == identity), None)
-        for lane in validated_function_names(bundle) & set(LANES):
+        grounded = _grounded_function_names(bundle, evidence_ids)
+        for lane in validated_function_names(bundle) & grounded & set(LANES):
             result[lane].add(str(mapped or identity))
     return {lane: sorted(values) for lane, values in result.items()}
 
@@ -162,6 +256,17 @@ def build_research_finality(packet: dict, *, targeting: dict, epochs: list[dict]
     acquisition = next((e.get('execution', {}).get('round_execution_budget', {}).get('hard_acquisition')
                         for e in reversed(epochs)
                         if e.get('execution', {}).get('round_execution_budget', {}).get('hard_acquisition')), None)
+    lane_minimums = {}
+    if acquisition:
+        from dragon.hard_acquisition import HardAcquisition
+        accounting = HardAcquisition(tuple(acquisition.get('selected', {})), receipt=acquisition)
+        # Older receipts did not store core-to-lane identity. Reconstruct it
+        # from recorded requests, never from an inferred execution success.
+        for epoch in epochs:
+            for job in epoch.get('execution', {}).get('jobs', []):
+                for action in job.get('actions', []):
+                    accounting.data['core_action_lanes'][action['action_id']] = _lane(action)
+        lane_minimums = {lane:accounting.minimum(lane) for lane in LANES}
     def current_required(action):
         if not acquisition:
             return True
@@ -392,7 +497,7 @@ def build_research_finality(packet: dict, *, targeting: dict, epochs: list[dict]
             state, reason = "BLOCKED_TECHNICAL_FAILURE", "REQUIRED_RESEARCH_FAILED"
         elif contract_errors or protocol_errors:
             state, reason = "BLOCKED_CONTRACT_FAILURE", "RESEARCH_CONTRACT_NOT_SATISFIED"
-        elif acquisition and acquisition.get('blocker') and not events[lane]:
+        elif acquisition and acquisition.get('blocker') and lane_minimums.get(lane, 0) > 0 and not events[lane]:
             state, reason = 'BLOCKED_MANDATORY_PROTOCOL_CAPACITY', acquisition['blocker']
         elif acquisition and missing:
             state, reason = 'BLOCKED_BUDGET_BEFORE_REQUIRED_SEARCH', 'SEARCH_CUT_SHORT_BY_CAPACITY'
@@ -408,8 +513,11 @@ def build_research_finality(packet: dict, *, targeting: dict, epochs: list[dict]
             "target_id": target_id, "state": state, "reason": reason, "conditions": checks,
             **({'active_acquisition_path': acquisition['selected'].get(lane),
                 'candidate_paths': [deepcopy(p) for p in acquisition['paths'].values() if p['lane'] == lane],
-                'minimum_remaining_required_actions': acquisition['minimum_remaining_required_actions'],
-                'capacity_blocker': acquisition.get('blocker')} if acquisition else {}),
+                'minimum_remaining_required_actions': lane_minimums.get(lane, 0),
+                'capacity_blocker': acquisition.get('blocker') if lane_minimums.get(lane, 0) else None,
+                'shared_capacity_blocker': acquisition.get('blocker'),
+                'global_minimum_remaining_required_actions': acquisition['minimum_remaining_required_actions'],
+                'lane_mandatory_actions_complete': not missing and not protocol_errors} if acquisition else {}),
             "missing_conditions": [key for key, passed in checks.items() if not passed],
             "provider_disposition": disposition.get("status"), "provider_attempts": deepcopy(provider_attempts),
             "provider_attempt_provenance": "PROVIDER_REPORTED_NOT_INDEPENDENTLY_OBSERVED",

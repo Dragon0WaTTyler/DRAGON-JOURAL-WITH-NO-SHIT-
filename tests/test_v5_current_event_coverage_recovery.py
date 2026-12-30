@@ -7,6 +7,7 @@ or historical-run mutation.
 
 from __future__ import annotations
 
+import hashlib
 from copy import deepcopy
 from pathlib import Path
 
@@ -77,7 +78,7 @@ def _page(url: str, title: str, text: str, source_class: str, event_id: str) -> 
     return {
         "url": url, "canonical_url": url, "title": title, "text": text, "claim": title,
         "source_class": source_class, "fetch_status": "FETCHED", "published_at": "2099-01-02",
-        "retrieved_at": "2099-01-02T08:00:00Z", "content_hash": ("a" if source_class == "official" else "b") * 64,
+        "retrieved_at": "2099-01-02T08:00:00Z", "content_hash": hashlib.sha256(text.encode()).hexdigest(),
         "event_id": event_id,
     }
 
@@ -86,36 +87,52 @@ def _two_source_execution(function: str, title: str, text: str) -> dict:
     job = _job(function)
     official = _action(job, function, "OFFICIAL", "https://authority.fixture/current-notice")
     independent = _action(job, function, "INDEPENDENT", "https://news.fixture/current-notice")
-    execution = execute_research_round(job, FixtureResearchAdapter({
-        "OFFICIAL": [_page(official["target"], title, text, "official", "EVT-FIXTURE")],
-        "INDEPENDENT": [_page(independent["target"], title, text, "independent", "EVT-FIXTURE")],
-    }), CONFIG, actions=[official, independent])
+    issuer = "Fixture City Audit Authority" if function == "ACCOUNTABILITY" else "Fixture City Water Authority"
+    official["source_route"] = {"url": "https://authority.fixture/", "origin": "authority.fixture", "name": issuer, "role": "PRIMARY",
+                                "authority_class": "PRIMARY_ORIGINAL", "discovery_only": False}
+    independent["source_route"] = {"url": "https://news.fixture/", "origin": "news.fixture", "name": "City Journal", "role": "INDEPENDENT",
+                                   "authority_class": "INDEPENDENT_REPORTING", "independent_reporting_capable": True,
+                                   "discovery_only": False}
+    pages = {}
+    for action, body in [(official, title + ". Press release. " + text),
+                         (independent, "Our reporter independently observed that " + title + ".\nThe newsroom reviewed the original records and compared the dates with the city register for this district.")]:
+        action["requested_claim"] = {"text": title}
+        page = _page(action["target"], title, body, "unknown", "EVT-FIXTURE")
+        page["article_metadata"] = {"publisher": {"name": action["source_route"]["name"]}}
+        if action is independent:
+            page["article_metadata"]["jsonld_article_types"] = ["NewsArticle"]
+            page["article_attribution"] = {"author_byline": "Fixture Reporter", "article_origin_state": "ORIGINAL_UNKNOWN"}
+        pages[action["action_id"]] = [page]
+    execution = execute_research_round(job, FixtureResearchAdapter(pages), CONFIG, actions=[official, independent])
     return {"job": job, "actions": [official, independent], "execution": execution}
 
 
 def test_01_current_accountability_fixture_is_discovered_retrieved_and_assembled() -> None:
     result = _two_source_execution(
-        "ACCOUNTABILITY", "Fixture City audit institution publishes procurement findings",
+        "ACCOUNTABILITY", "Fixture City Audit Authority published procurement audit report on corruption complaints",
         "The public audit institution issued an audit report with procurement findings on 2 January 2099.",
     )
     execution = result["execution"]
     assert {item["verification_status"] for item in execution["observations"]} == {"VALIDATED_EVIDENCE"}
     bundles, discoveries = build_event_bundles(execution["observations"], [], execution["source_packet_patch"]["sources"], result["actions"])
     assert bundles and discoveries and discoveries[0]["target_editorial_function"] == "ACCOUNTABILITY"
+    assert set(bundles[0]["evidence_policy"]["required_roles"]) == {"PRIMARY", "INDEPENDENT"}
 
 
 def test_02_current_service_fixture_is_discovered_retrieved_and_assembled() -> None:
     result = _two_source_execution(
-        "SERVICE", "Fixture City water authority restores service after interruption",
+        "SERVICE", "Fixture City Water Authority announces water service restoration procedure after interruption",
         "The municipal water authority restored public water service and published the access procedure on 2 January 2099.",
     )
     execution = result["execution"]
     bundles, discoveries = build_event_bundles(execution["observations"], [], execution["source_packet_patch"]["sources"], result["actions"])
+    assert bundles and discoveries and discoveries[0]["target_editorial_function"] == "SERVICE"
+    assert {o["source_class"] for o in execution["observations"]} == {"primary", "independent"}
     # The recovered exact pages are assembled into the source packet.  The
     # function classifier then establishes SERVICE from the concrete
     # operational restoration/procedure fact rather than a desk label.
     functions = classify_event_functions(
-        title="Fixture City water authority restores service after interruption",
+        title="Fixture City Water Authority announces water service restoration procedure after interruption",
         facts=["The municipal water authority restored public water service and published the access procedure on 2 January 2099."],
         evidence_source_ids=[item["id"] for item in execution["source_packet_patch"]["sources"]],
         exact_page_validated=True,
@@ -186,10 +203,11 @@ def test_10_fairness_reserves_one_action_for_each_semantic_need() -> None:
 
 def test_11_missing_independent_evidence_remains_blocked() -> None:
     result = _two_source_execution(
-        "ACCOUNTABILITY", "Fixture City audit institution publishes procurement findings",
+        "ACCOUNTABILITY", "Fixture City Audit Authority published procurement audit report on corruption complaints",
         "The public audit institution issued an audit report with procurement findings on 2 January 2099.",
     )
-    only_primary = [item for item in result["execution"]["observations"] if item["source_class"] == "official"]
+    only_primary = [item for item in result["execution"]["observations"] if item["source_class"] == "primary"]
+    assert len(only_primary) == 1 and only_primary[0]["verification_status"] == "VALIDATED_EVIDENCE"
     bundles, discoveries = build_event_bundles(only_primary, [], result["execution"]["source_packet_patch"]["sources"], result["actions"])
     assert bundles and not discoveries and bundles[0]["state"] in {"EVENT_EVIDENCE_BLOCKED", "EVENT_EVIDENCE_PARTIAL"}
 
@@ -204,7 +222,7 @@ def test_12_combined_coverage_requires_each_validated_function() -> None:
 
 def test_13_historic_contract_data_is_read_only_in_fixture_execution() -> None:
     result = _two_source_execution(
-        "SERVICE", "Fixture City water authority restores service after interruption",
+        "SERVICE", "Fixture City Water Authority announces water service restoration procedure after interruption",
         "The municipal water authority restored public water service and published the access procedure on 2 January 2099.",
     )
     before = deepcopy(result["actions"])
@@ -214,7 +232,7 @@ def test_13_historic_contract_data_is_read_only_in_fixture_execution() -> None:
 
 def test_14_offline_fixtures_use_no_provider_or_network_adapter() -> None:
     result = _two_source_execution(
-        "ACCOUNTABILITY", "Fixture City audit institution publishes procurement findings",
+        "ACCOUNTABILITY", "Fixture City Audit Authority published procurement audit report on corruption complaints",
         "The public audit institution issued an audit report with procurement findings on 2 January 2099.",
     )
     assert {action["discovery_channel"] for action in result["actions"]} == {"fixture"}

@@ -57,6 +57,7 @@ class HardAcquisition:
         self.data.setdefault('action_paths', {})
         self.data.setdefault('allowance_blockers', [])
         self.data.setdefault('candidate_claim_contexts', {})
+        self.data.setdefault('core_action_lanes', {})
         for action in actions:
             self.register(action)
 
@@ -64,6 +65,7 @@ class HardAcquisition:
         if lane(action) not in self.lanes:
             return None
         if core(action):
+            self.data['core_action_lanes'][action['action_id']] = lane(action)
             if action["action_id"] not in self.data["core_action_ids"]:
                 self.data["core_action_ids"].append(action["action_id"])
             return None
@@ -114,12 +116,15 @@ class HardAcquisition:
         return identity
 
     def promote(self):
+        done = set(self.data['completed_action_ids'])
         for name in self.lanes:
             selected = self.data["selected"].get(name)
             if selected and self.data["paths"][selected]["state"] != "FAILED":
                 continue
             candidates = sorted((p for p in self.data["paths"].values()
-                                 if p["lane"] == name and p["state"] != "FAILED"), key=lambda p: p["rank"])
+                                 if p["lane"] == name and p["state"] != "FAILED"
+                                 and any(a['action_id'] not in done and required_for_path(a, p)
+                                         for a in p['actions'].values())), key=lambda p: p["rank"])
             if candidates:
                 chosen = candidates[0]
                 chosen["state"] = "SELECTED_FOR_QUALIFICATION"
@@ -149,10 +154,13 @@ class HardAcquisition:
                                    "acquisition_state": "MANDATORY_FOR_CURRENT_CLOSURE_PATH"})
         return sorted(result, key=lambda a: (not exact(a), a.get("provider_source_role") == "INDEPENDENT", a["action_id"]))
 
-    def minimum(self):
+    def minimum(self, lane_name=None):
         done = set(self.data["completed_action_ids"])
-        count = len(set(self.data["core_action_ids"]) - done)
+        count = sum(lane_name is None or self.data['core_action_lanes'].get(identity) == lane_name
+                    for identity in set(self.data["core_action_ids"]) - done)
         for name, identity in self.data["selected"].items():
+            if lane_name is not None and name != lane_name:
+                continue
             path = self.data["paths"][identity]
             if path["state"] == "FAILED":
                 continue
@@ -186,6 +194,7 @@ class HardAcquisition:
         self.data["minimum_remaining_required_actions"] = minimum
         self.data["remaining_execution_capacity"] = remaining
         self.data["blocker"] = CAPACITY_BLOCK if minimum > remaining or self.data['allowance_blockers'] else None
+        self.data['lane_minimum_remaining_required_actions'] = {name:self.minimum(name) for name in self.lanes}
         return self.data["blocker"]
 
     def settled(self):
@@ -222,9 +231,60 @@ class HardAcquisition:
         identity = action.get("acquisition_path_id")
         if identity and identity in self.data["paths"]:
             path = self.data["paths"][identity]
+            if path['state'] == 'FAILED':
+                return
             path["state"] = "FAILED"
             path["failure_reasons"].append({"action_id": action["action_id"], "reason": reason})
             self.promote()
+
+    def settle_transport_failure(self, action, reasons=(), *, remaining_capacity, remaining_epoch_capacity=None):
+        """Reject an exhausted selected route, never infer evidence from failure.
+
+        Called after declared recovery/follow-ups have been considered. Pending
+        required actions keep the route alive; transient and dynamic outcomes
+        are classified by the executor and never enter this failure ledger.
+        """
+        identity = action.get('acquisition_path_id')
+        path = self.data['paths'].get(identity)
+        if (not path or path['state'] == 'FAILED'
+                or self.data['selected'].get(path['lane']) != identity):
+            return
+        if not reasons and not path.get('terminal_transport_failures'):
+            return
+        failures = path.setdefault('terminal_transport_failures', [])
+        for reason in reasons:
+            record = {'action_id':action['action_id'], 'reason':reason}
+            if record not in failures:
+                failures.append(record)
+        required = [a for a in path['actions'].values() if required_for_path(a, path)]
+        done = set(self.data['completed_action_ids'])
+        if any(a['action_id'] not in done for a in required):
+            return
+        relevant = [f for f in failures if f['action_id'] in {a['action_id'] for a in required}]
+        if not relevant:
+            return
+        failure = relevant[0]
+        failed_action = path['actions'][failure['action_id']]
+        before = path['state']
+        self.reject(failed_action, failure['reason'])
+        # Selection records the unresolved fallback obligation. It is not an
+        # executable admission when its minimum cannot fit the fixed budget.
+        blocker = self.check_capacity(remaining_capacity)
+        promoted = self.data['selected'].get(path['lane'])
+        if promoted == identity:
+            promoted = None
+        self.data.setdefault('transport_failure_transitions', []).append({
+            'path_id':identity, 'lane':path['lane'], 'action_id':failure['action_id'],
+            'state_before':before, 'state_after':path['state'],
+            'terminal_failure_reasons':deepcopy(relevant), 'rejection_reason':failure['reason'],
+            'promoted_path_id':promoted,
+            'promoted_action_ids':[a['action_id'] for a in self.actions()
+                                   if a['acquisition_path_id'] == promoted],
+            'remaining_capacity':remaining_capacity,
+            'remaining_epoch_capacity':remaining_epoch_capacity,
+            'minimum_remaining_required_actions':self.minimum(),
+            'admission':'BLOCKED_INSUFFICIENT_CAPACITY' if blocker else 'NORMAL_CAPACITY_AND_JOB_ALLOWANCES_REQUIRED',
+        })
 
     def report(self):
         return deepcopy(self.data)

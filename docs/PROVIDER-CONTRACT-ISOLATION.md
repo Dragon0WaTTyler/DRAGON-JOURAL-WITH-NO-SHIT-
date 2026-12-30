@@ -88,6 +88,15 @@ all actions, selection order, and deferred actions.
 and implementation hashes. `compare-contract` intentionally uses the new code;
 it does not replace the historical verdict.
 
+Current comparisons and receipts declare `action_contract_version: 2`, which
+retains source-specific requested claims, context/scope decisions, and the
+edition date. Retrieval preparation rejects an older comparison as stale;
+generate a fresh provider-free `compare-contract` derivative from the original
+sealed bundle. Never relabel or overwrite the older comparison. Version 2
+requires the entire reconstructed allocation to match, including deferred
+actions and budget/fairness telemetry. The planning-only completion audit treats
+absent optional claim/scope fields as null; every non-null value remains exact.
+
 ## Exact fresh-packet result and limits
 
 | Target | Raw matches | Accepted | Rejected | Effective result |

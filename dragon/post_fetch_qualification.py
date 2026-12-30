@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any
 
 from dragon.claim_support import resolve_claim_support
+from dragon.discovery import normalize_source_metadata
 
 
 _NAVIGATION_TYPES = {
@@ -22,7 +23,9 @@ _NAVIGATION_TYPES = {
 
 def _date_value(value: Any) -> str | None:
     if isinstance(value, dict):
-        value = value.get("normalized") or value.get("value") or value.get("raw")
+        if value.get("precision") == "CONFLICT" or value.get("kind") == "MODIFIED":
+            return None
+        value = value.get("normalized") or value.get("value")
     value = str(value or "").strip()
     if not value or value.lower() in {"none", "null", "unknown"}:
         return None
@@ -35,8 +38,8 @@ def _date_resolution(raw: dict) -> dict:
     # Some extractors serialize a modified timestamp in the publication-date
     # slot while preserving its provenance.  Never promote that timestamp to
     # publication time; retain it as weak/modified-only metadata.
-    if isinstance(publication, dict) and str(publication.get("source") or "").upper() in {"MODIFIED_DATE_ONLY", "MODIFIED", "LAST_MODIFIED"}:
-        modified = _date_value(publication)
+    if isinstance(publication, dict) and (publication.get("kind") == "MODIFIED" or str(publication.get("source") or "").upper() in {"MODIFIED_DATE_ONLY", "MODIFIED", "LAST_MODIFIED"}):
+        modified = _date_value(publication.get("normalized") or publication.get("raw"))
         return {
             "value": None,
             "provenance": "UNRESOLVED",
@@ -70,6 +73,7 @@ def qualify_fetched_artifact(
     event_skeleton: dict | None = None,
 ) -> dict:
     """Return an explicit post-fetch qualification/attrition record."""
+    raw = normalize_source_metadata(raw)
     validation = validation if isinstance(validation, dict) else {}
     role_resolution = role_resolution if isinstance(role_resolution, dict) else {}
     temporal = temporal if isinstance(temporal, dict) else {}
@@ -155,6 +159,7 @@ def qualify_fetched_artifact(
             "reason": temporal.get("reason"),
         },
         "claim_support": claim_support,
+        "requested_claim": raw.get("requested_claim"),
         "evidence_role": role_resolution.get("evidence_role") or "UNRESOLVED",
         "validation_state": validation.get("state") or "DISCOVERED",
         "progression": progression,

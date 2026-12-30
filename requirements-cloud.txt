@@ -1,0 +1,16 @@
+# Direct versions verified in the Cloud Python 3.12 environment on 2026-12-12,
+# within the existing runtime contract. Arabic cover visual acceptance is open.
+# Transitive and OS packages are recorded by setup, not claimed to be locked.
+-r requirements.txt
+Pillow==12.3.0
+reportlab==5.1.0
+pypdf==6.21.4
+PyYAML==6.0.4
+jsonschema==4.26.0
+weasyprint==68.1
+markdown-it-py==4.3.0
+tzdata==2026.6
+arabic-reshaper==3.1.0
+python-bidi==0.6.12
+trafilatura==2.4.0
+pytest==9.0.3

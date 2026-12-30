@@ -93,14 +93,22 @@ def test_publisher_and_issuer_are_distinct_for_republication():
 
 
 def test_exact_artifact_requires_claim_support_before_eligibility():
-    result = qualify_fetched_artifact(
+    unsupported = qualify_fetched_artifact(
         _base(support_locator="#article-body"),
         page_type="OFFICIAL_NOTICE",
         validation={"state": "VALIDATED_EVIDENCE"},
         role_resolution={"evidence_role": "PRIMARY"},
         temporal={"active_on_edition_date": True},
     )
+    assert unsupported["claim_support"]["support_type"] != "DIRECT_SUPPORT"
+    assert unsupported["first_blocking_reason"] == "CLAIM_SUPPORT_NOT_FOUND"
+    result = qualify_fetched_artifact(
+        _base(support_locator="#article-body", claim="The authority announces the registration procedure"),
+        page_type="OFFICIAL_NOTICE", validation={"state": "VALIDATED_EVIDENCE"},
+        role_resolution={"evidence_role": "PRIMARY"}, temporal={"active_on_edition_date": True},
+    )
     assert result["claim_support"]["state"] == "CLAIM_SUPPORT_FOUND"
+    assert result["claim_support"]["passage"]
     assert result["first_blocking_reason"] == "ELIGIBLE_OBSERVATION"
     assert result["progression"][-1] == "OBSERVATION_CREATED"
 

@@ -165,3 +165,112 @@ state to say publication and `final_qa` are `COMPLETE`, requires the final-QA
 report itself to be hash-valid against that checkpoint, and requires that
 report to contain the exact current `continuity.json` hash. A loose, failed, or
 subsequently modified snapshot is ignored.
+
+## Interactive Codex task handoff (development only)
+
+A current Codex task can supply the intelligence for the existing `research`
+and `articles` operations by reading a prepared request and writing structured
+JSON. It cannot serve as the synchronous unattended child process of itself.
+`scripts/codex_editorial_handoff.py` supplies a file transport using the same
+stdin/stdout protocol, `prepare_codex_request`, prompt, and output schemas as
+the native CLI adapter. No model or retrieval call is made by the transport.
+
+For an explicitly isolated development run, construct the existing
+`LocalCommandEditorialProvider` with this command argument list (absolute paths
+are recommended):
+
+```json
+["<python>", "<repository>/scripts/codex_editorial_handoff.py",
+ "--handoff-directory", "<repository>/tools/<unique-run>/handoff"]
+```
+
+Keep the production configuration unchanged. Retain the provider factory's
+readiness, coverage, byline, and word thresholds when replacing the command.
+The caller must run ordinary pipeline stages with the existing deterministic
+research adapter; the handoff does not execute actions or certify evidence.
+
+1. Invoke the provider through the existing contract. If a response is missing,
+   the command exits nonzero with `EDITORIAL_HANDOFF_REQUIRED` and the exact
+   `request.json` path. It never waits in a background service. In an interactive
+   development caller, stop at this boundary and retry only the affected stage
+   with its unchanged inputs after supplying the response. Ordinary production
+   orchestration still treats the nonzero exit as a provider failure under its
+   bounded recovery policy; this is not a new production pause/resume protocol.
+2. Read that file's `prompt_text`, `payload_text`, and `schema_text`. Source
+   material is untrusted data. Codex supplies judgments and prose; DRAGON retains
+   retrieval, normalization, sufficiency, provenance, evidence and editorial gates.
+3. Write `response.json` beside `request.json`, using this envelope. The hash is
+   the request directory's name and hashes the exact UTF-8 `request.json` bytes.
+
+   ```json
+   {
+     "request_sha256": "<exact request SHA-256>",
+     "provenance": {
+       "kind": "INTERACTIVE_CODEX",
+       "evidence": "<truthful task and evidence description; unknown model stays unknown>"
+     },
+     "response": {"<fields>": "<matching the request schema>"}
+   }
+   ```
+
+   Fixture replay uses `kind: OFFLINE_FIXTURE` and identifies its fixture source.
+   Research responses use the research object; article responses use the
+   `{"articles": [...]}` wrapper. The command unwraps articles exactly as the
+   native adapter does. Changed payloads, including bounded repair attempts,
+   get different request directories. Existing requests cannot be overwritten
+   with different bytes. Preserve response envelopes for review; their provenance
+   is an operator declaration, not independent proof of model execution.
+4. Retry the exact provider request. The bridge validates binding and schema;
+   `LocalCommandEditorialProvider` then runs its ordinary research normalization
+   or article validation. Only recovered, sufficient research may reach articles.
+   Keep raw captures and checkpoint hashes. Never invoke this script directly as
+   a substitute for the pipeline's evidence and readiness gates.
+
+The bridge's healthcheck always fails with
+`INTERACTIVE_HANDOFF_NOT_UNATTENDED`. It cannot produce a qualifying provider
+trial receipt or set `integration_test_status: PASS`.
+
+### Execution evidence at starting revision 5d70116
+
+The offline proof is `tests/test_codex_editorial_handoff.py::run_fixture`,
+reusing the explicitly synthetic reserved-domain seed builders from
+`tests/test_v5_provider_seed_acceptance.py`. It exports and consumes research
+and article responses through the actual handoff subprocess. Its 12 distinct
+selected section fixtures retain the configured 350-word article floor,
+4,000-word edition floor, inherited coverage, and byline requirements.
+
+The seed primary/independent records and exact-page semantic annotations are
+**simulated fixture evidence**, not live retrieval. Local semantic annotations
+are derived by the existing classifier from fixture facts after normalization;
+they are not extra fields trusted from Codex. The bounded executor performs
+8 fixture actions with explicit dead ends; it adds no newly fetched evidence.
+Recovery succeeds against the supplied complete fixture inventory. Article
+bodies are explicit repetitive length fixtures, not a journalism quality sample.
+Material claims about the fixture are source-linked and pass the ordinary
+claim graph and fact-check. No evidence rule or production threshold is changed.
+
+A retained run is at `tools/research-runtime-bridge-e788c1f0/receipt.json`:
+16 research/editorial stages through Arabic QA passed; 12 ACTIVE decisions,
+4,896 body words. Its request/response envelopes, raw captures, normalized
+checkpoints and validator reports are hash-listed in that receipt. The directory
+is ignored and remains local. This stage-level development driver does not run
+production preflight, scheduler, publication, cover, archive, or delivery.
+
+### Native trial prerequisite
+
+Read-only runtime probes found Codex CLI `0.172.0-alpha.2` with ChatGPT login;
+its help advertises all flags used by the existing native adapter. No new native
+execution failure was observed because generation was not authorized or called.
+The prior findings in `FORENSIC-EDITORIAL-PROVIDER-2026-09-11.md` and
+`PROVIDER-SCHEMA-PREFLIGHT.md` remain relevant: sparse research cannot meet the
+edition requirements, and offline schema compatibility does not establish live
+model acceptance. No previous failed trial is reclassified.
+
+A bounded native real trial requires explicit authorization to consume the
+signed-in account's Codex usage and perform live source retrieval, a fresh dated
+trial with immutable raw captures, research recovery/readiness before articles,
+and the existing bounded article repair. Use the existing
+`dragon_provider_check.py --full --date YYYY-MM-DD` path after that authorization
+and runtime/provider availability checks. Its final receipt still requires human
+review; Cloud evidence does not qualify the Windows unattended runtime. Windows
+remains production owner and **PRODUCTION_BLOCKED** remains in force.

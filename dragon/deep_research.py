@@ -469,7 +469,7 @@ def advance_research_job(job: dict, branch_results: list[dict], config: dict) ->
     elif value["repetitive_observations"] >= budget["repetitive_observation_limit"]:
         stop = "EVIDENCE_REPETITIVE"
     elif not new_material:
-        stop = "NO_BETTER_SOURCES"
+        stop = "RESEARCH_ACTIONS_UNRESOLVED"
     elif not value["unresolved_questions"] and not value.get("contradictions") and not value["context"]["SOURCE_GAPS"]:
         stop = "KEY_QUESTIONS_ANSWERED"
     elif value["round"] >= budget["max_followup_rounds"]:
@@ -500,7 +500,7 @@ def advance_research_job(job: dict, branch_results: list[dict], config: dict) ->
             "next_question_ids": next_ids,
         })
         if not next_ids:
-            stop = "NO_BETTER_SOURCES"
+            stop = "PLANNER_NO_NEXT_QUESTION"
     value["current_depth"] = max(
         (item["depth"] for item in value["question_tree"]), default=0
     )
@@ -520,6 +520,8 @@ def advance_research_job(job: dict, branch_results: list[dict], config: dict) ->
 
 def derive_research_outcome(job: dict) -> str:
     """NO_NEWS is allowed only after a configured terminal research effort."""
+    if job.get("stop_condition") in {"RESEARCH_ACTIONS_UNRESOLVED", "PLANNER_NO_NEXT_QUESTION"}:
+        return "RESEARCH_BLOCKED"
     if job.get("status") != "STOPPED" or job.get("stop_condition") not in TERMINAL_REASONS:
         return "CONTINUE_RESEARCH"
     if job.get("context", {}).get("SUPPORTED"):
@@ -652,6 +654,14 @@ def build_deep_research_state(
                     "provider_supplied_url": str(source.get("provider_supplied_url") or source.get("url") or ""),
                     "provider_lead_id": source.get("provider_lead_id"),
                     "provider_candidate_id": provider_candidate_id,
+                    "requested_claim": {
+                        "text": source.get("claim_supported"),
+                        "language": source.get("claim_language"),
+                        "source_language": source.get("language"),
+                        "source_id": source_id,
+                        "candidate_id": provider_candidate_id,
+                        "provenance": "PROVIDER_REQUESTED_UNVERIFIED",
+                    },
                     "lead_origin": source.get("lead_origin") or "DETERMINISTIC_DISCOVERY",
                     "provider_source_role": (
                         "PRIMARY" if source_id in set(candidate.get("primary_evidence_source_ids", []))

@@ -1,6 +1,7 @@
 """Provider-free browser readiness. Never runs a research stage."""
 from __future__ import annotations
 import argparse
+from contextlib import ExitStack
 from datetime import datetime,timezone
 import hashlib
 import json
@@ -32,12 +33,20 @@ def probe(root,*,url,offline=False):
     return summary
 
 
+def _require_capture_path(directory,path):
+    """Require a canonical probe path below this host's authorized attempts tree."""
+    capture_root=(directory/"attempts").resolve()
+    capture=Path(path).resolve()
+    if not capture.is_relative_to(capture_root):
+        raise DiscoveryError("DYNAMIC_READINESS_FAILURE","Probe outside the local adapter capture tree")
+    return capture
+
+
 def qualify(root, *, live_capture, offline_capture, controls_log):
     """Promote only independently captured operational and network-free control proofs."""
     directory=local_browser_directory(root)
-    for path in (live_capture,offline_capture):
-        if not path.resolve().is_relative_to((directory/"attempts").resolve()):
-            raise DiscoveryError("DYNAMIC_READINESS_FAILURE","Probe outside the local adapter capture tree")
+    live_capture=_require_capture_path(directory,live_capture)
+    offline_capture=_require_capture_path(directory,offline_capture)
     live=json.loads((live_capture/"response.json").read_text(encoding="utf-8"))
     normalized=json.loads((live_capture/"normalized.json").read_text(encoding="utf-8"))
     offline=json.loads((offline_capture/"response.json").read_text(encoding="utf-8"))
@@ -146,19 +155,24 @@ def main():
     parser.add_argument("--live-capture",type=Path)
     parser.add_argument("--offline-capture",type=Path)
     parser.add_argument("--controls-log",type=Path)
+    parser.add_argument("--isolated-manifest",type=Path)
     args=parser.parse_args()
     if args.operation=="qualify" and any(value is None for value in (args.live_capture,args.offline_capture,args.controls_log)):
         parser.error("qualify requires --live-capture, --offline-capture and --controls-log")
     try:
-        if args.operation=="status":
-            backend=dynamic_extractor_from_config(args.root,diagnostic=True)
-            result=backend.readiness() if backend else {"state":"SOURCE_DYNAMIC_ADAPTER_UNAVAILABLE"}
-        elif args.operation=="qualify":
-            result=qualify(args.root,live_capture=args.live_capture,offline_capture=args.offline_capture,controls_log=args.controls_log)
-        else:
-            result=probe(args.root,url=args.url,offline=args.operation=="offline-probe")
-    except (DiscoveryError,BrowserFailure) as exc:
-        result={"status":"LIVE_ACCEPTANCE_BLOCKED_BROWSER_BACKEND","code":exc.code,"detail":exc.detail,
+        with ExitStack() as stack:
+            if args.isolated_manifest is not None:
+                from dragon.isolated_acceptance import isolated_context
+                stack.enter_context(isolated_context(args.root,args.isolated_manifest))
+            if args.operation=="status":
+                backend=dynamic_extractor_from_config(args.root,diagnostic=True)
+                result=backend.readiness() if backend else {"state":"SOURCE_DYNAMIC_ADAPTER_UNAVAILABLE"}
+            elif args.operation=="qualify":
+                result=qualify(args.root,live_capture=args.live_capture,offline_capture=args.offline_capture,controls_log=args.controls_log)
+            else:
+                result=probe(args.root,url=args.url,offline=args.operation=="offline-probe")
+    except (DiscoveryError,BrowserFailure,ValueError,OSError) as exc:
+        result={"status":"LIVE_ACCEPTANCE_BLOCKED_BROWSER_BACKEND","code":getattr(exc,"code",type(exc).__name__),"detail":str(exc),
                 "provider_calls":0,"research_actions":0}
     print(json.dumps(result,ensure_ascii=False,indent=2))
     return 0 if result.get("status") in {"PROBE_PASS_NOT_REGISTERED","DYNAMIC_BROWSER_BACKEND_READY"} or result.get("state")=="DYNAMIC_ADAPTER_READY" else 1

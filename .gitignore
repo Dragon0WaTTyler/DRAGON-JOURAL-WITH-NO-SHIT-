@@ -3,6 +3,12 @@ __pycache__/
 tools/
 infra/searxng/.env
 
+# Keep local authentication and environment settings outside source control.
+/.env
+/.env.*
+!/.env.example
+/.codex/
+
 # Local, generated evidence. These artifacts are reproducible or machine-local
 # and must never be confused with source-controlled V4 historical editions.
 # Provider trial evidence remains local and hash-bound for human review; it is
@@ -20,3 +26,15 @@ editions/2099/
 evolution/reports/2099-*.json
 investigations/CASE-*/
 tmp/
+
+# Local captures and operational transfers stay outside publication history.
+/docs/evidence/
+/docs/evaluations/
+/tests/fixtures/source_navigation/
+/tests/fixtures/pilot1/
+/tests/fixtures/pilot2/
+*.body
+*.response.json
+*.fernet
+*.enc
+*.key

@@ -57,6 +57,52 @@ def _edit_similarity(left: str, right: str) -> float:
     return SequenceMatcher(None, _normalized_text(left), _normalized_text(right)).ratio()
 
 
+def shared_content_origin(left: dict, right: dict) -> str | None:
+    """Flag strong evidence of reuse; absence does not prove independence."""
+    if left.get("content_hash") and left.get("content_hash") == right.get("content_hash"):
+        return "EXACT_CONTENT_HASH"
+    a = _normalized_text(str(left.get("extracted_text") or ""))
+    b = _normalized_text(str(right.get("extracted_text") or ""))
+    if min(len(a), len(b)) < 120:
+        return None
+    # Acquisition inputs are untrusted and may be very large. Compare only a
+    # bounded prefix; a negative result remains unresolved, not independent.
+    matcher = SequenceMatcher(None, a[:4000], b[:4000], autojunk=False)
+    if matcher.find_longest_match().size >= 160:
+        return "LONG_SHARED_PASSAGE"
+    if matcher.ratio() >= 0.90:
+        return "NEAR_IDENTICAL_BODY"
+    # Reordered or lightly rewritten bodies may lack a long common substring.
+    # This signal only blocks a claim of independence; it never proves that
+    # either source copied the other or supplies support for an event.
+    words_a, words_b = _tokens(a[:4000]), _tokens(b[:4000])
+    if min(len(words_a), len(words_b)) >= 25 and len(words_a & words_b) / len(words_a | words_b) >= 0.85:
+        return "HIGH_BODY_TOKEN_OVERLAP"
+    return None
+
+
+def mutually_linked_sources(left: dict, right: dict) -> bool:
+    """Treat reciprocal exact-page links as unresolved circular provenance."""
+    def target(source: dict) -> str:
+        try:
+            return normalize_url(str(source.get("url") or source.get("canonical_url") or ""))
+        except (TypeError, ValueError):
+            return ""
+    def links(source: dict) -> set[str]:
+        result = set()
+        for item in (source.get("links") or [])[:200]:
+            value = (item.get("url") or item.get("href")) if isinstance(item, dict) else item
+            if not isinstance(value, str) or not value.startswith(("https://", "http://")):
+                continue
+            try:
+                result.add(normalize_url(value))
+            except ValueError:
+                continue
+        return result
+    a, b = target(left), target(right)
+    return bool(a and b and b in links(left) and a in links(right))
+
+
 def _wire_origin(source: dict) -> str | None:
     text = " ".join(str(source.get(key) or "") for key in ("publisher", "title", "claim_supported")).casefold()
     return next((wire for marker, wire in WIRE_MARKERS.items() if marker in text), None)

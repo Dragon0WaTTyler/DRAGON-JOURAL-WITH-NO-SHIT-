@@ -38,6 +38,9 @@ def assess(
     now: datetime | None = None,
     alive: Callable[[int], bool] = process_alive,
 ) -> WatchdogAssessment:
+    from dragon.isolated_acceptance import current_identity
+    if current_identity(root) is not None:
+        raise ValueError("SCHEDULER_ISOLATED_MANIFEST_FORBIDDEN")
     root = root.resolve()
     config = load_local_config(root)
     timezone = config["timezone"]
@@ -173,6 +176,9 @@ def recover(
     assessment: WatchdogAssessment | None = None,
     synthetic: bool = False,
 ) -> dict[str, Any]:
+    from dragon.isolated_acceptance import current_identity
+    if current_identity(root) is not None:
+        raise ValueError("SCHEDULER_ISOLATED_MANIFEST_FORBIDDEN")
     root = root.resolve()
     config = load_local_config(root)
     timezone = config["timezone"]
