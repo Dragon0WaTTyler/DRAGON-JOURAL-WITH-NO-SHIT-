@@ -658,6 +658,10 @@ class LocalCommandEditorialProvider:
         environment[DEADLINE_ENV] = str(time.monotonic() + self.timeout_seconds)
         environment[OPERATION_TIMEOUT_ENV] = str(self.timeout_seconds)
         try:
+            if coordinated:
+                # Cached preparation is not execution permission. Recheck in
+                # this parent: its active ledger is not inherited by a child.
+                self._require_codex_execution_capability()
             result = run_provider_process(
                 [*self.command, "--operation", operation],
                 input=request_text,
@@ -711,11 +715,20 @@ class LocalCommandEditorialProvider:
                 "continuity": continuity or {"edition_count": 0, "editions": []},
                 "edition_readiness": self._edition_readiness_context()}
 
+    @staticmethod
+    def _require_codex_execution_capability() -> None:
+        from scripts.codex_editorial_provider import _require_execution_capability
+        try:
+            _require_execution_capability()
+        except RuntimeError as exc:
+            raise ProviderError("BLOCKED_PRE_PROVIDER", str(exc)) from exc
+
     def _prepare_codex_research_payload(self, payload: dict) -> dict | None:
         # Other configured local providers own their interfaces; this policy is
         # specific to the installed Codex adapter, not imposed on arbitrary commands.
         if not any(Path(part).name == "codex_editorial_provider.py" for part in self.command):
             return None
+        self._require_codex_execution_capability()
         from scripts.codex_editorial_provider import prepare_codex_request, validate_prepared_request
         prepared_path = self.capture_directory / "research.prepared-request.json" if self.capture_directory else None
         prepared = (json.loads(prepared_path.read_text(encoding="utf-8"))

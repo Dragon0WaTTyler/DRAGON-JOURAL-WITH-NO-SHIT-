@@ -38,8 +38,35 @@ def _research_mode() -> str:
     return mode
 
 
+def _model_configuration() -> dict:
+    """Explicit per-process choices; never inherit the ignored user model.
+
+    These values select a request, not prove model entitlement or effort support.
+    Ultra is deliberately excluded: this adapter does not authorize delegation.
+    """
+    model = os.environ.get("DRAGON_CODEX_MODEL", "").strip()
+    effort = os.environ.get("DRAGON_CODEX_REASONING_EFFORT", "").strip()
+    tier = os.environ.get("DRAGON_CODEX_SERVICE_TIER", "").strip()
+    if (effort and effort not in {"low", "medium", "high", "xhigh", "max"}
+            or tier and tier != "standard"
+            or (effort or tier) and not model):
+        raise RuntimeError("CODEX_MODEL_CONFIGURATION_INVALID")
+    return {"model": model, "reasoning_effort": effort,
+            "service_tier": "default" if tier == "standard" else ""}
+
+
+def _model_arguments(configuration: dict) -> list[str]:
+    arguments = ["--model", configuration["model"]] if configuration["model"] else []
+    for field, key in (("reasoning_effort", "model_reasoning_effort"),
+                       ("service_tier", "service_tier")):
+        if configuration[field]:
+            arguments.extend(["--config", key + "=" + json.dumps(configuration[field])])
+    return arguments
+
+
 def _require_execution_capability() -> None:
-    if _research_mode() == "HOST_CONTROLLED":
+    from dragon.acquisition_accounting import active_ledger
+    if _research_mode() == "HOST_CONTROLLED" or active_ledger() is not None:
         # No verified tool-free runtime profile is available for this adapter.
         # Removing --search or changing a prompt is not tool suppression.
         raise RuntimeError("HOST_CONTROLLED_TOOL_SUPPRESSION_UNVERIFIED")
@@ -639,12 +666,14 @@ uncertainty, consequences, and next steps; never manufacture text to reach lengt
 def prepare_codex_request(operation: str, payload: dict) -> dict:
     """The sole serializer for the schema and prompt handed to Codex exec."""
     _require_execution_capability()
+    configuration = _model_configuration()
     schema_text = serialized_json(_schema(operation))
     payload_text = serialized_json(payload)
     prompt_text = _prompt(operation, json.loads(payload_text))
-    schema_check = schema_preflight(schema_text, model=os.environ.get("DRAGON_CODEX_MODEL", ""))
+    schema_check = schema_preflight(schema_text, model=configuration["model"])
     payload_check = payload_preflight(operation, payload_text)
-    return {"operation": operation, "schema_text": schema_text, "payload_text": payload_text,
+    return {"operation": operation, "model_configuration": configuration,
+            "schema_text": schema_text, "payload_text": payload_text,
             "prompt_text": prompt_text, "schema_preflight": schema_check,
             "payload_preflight": payload_check, "prompt_sha256": text_hash(prompt_text),
             "status": "PASS" if schema_check["status"] == payload_check["status"] == "PASS" else "FAIL"}
@@ -652,9 +681,11 @@ def prepare_codex_request(operation: str, payload: dict) -> dict:
 
 def validate_prepared_request(prepared: dict, operation: str, payload: dict) -> None:
     # Recheck the serialized bytes, never regenerate/transform an accepted schema.
-    schema_check = schema_preflight(prepared["schema_text"], model=os.environ.get("DRAGON_CODEX_MODEL", ""))
+    configuration = _model_configuration()
+    schema_check = schema_preflight(prepared["schema_text"], model=configuration["model"])
     payload_check = payload_preflight(operation, prepared["payload_text"])
-    if (prepared.get("operation") != operation or schema_check["status"] != "PASS"
+    if (prepared.get("operation") != operation or prepared.get("model_configuration") != configuration
+        or schema_check["status"] != "PASS"
         or payload_check["status"] != "PASS" or prepared["payload_text"] != serialized_json(payload)
         or prepared.get("schema_preflight", {}).get("schema_sha256") != schema_check["schema_sha256"]
         or prepared.get("payload_preflight", {}).get("payload_sha256") != payload_check["payload_sha256"]
@@ -705,9 +736,7 @@ def _run_codex(
             "--sandbox", "read-only", "--output-schema", str(schema_path),
             "--output-last-message", str(output_path), "--color", "never",
         ]
-        model = os.environ.get("DRAGON_CODEX_MODEL", "").strip()
-        if model:
-            command.extend(["--model", model])
+        command.extend(_model_arguments(prepared["model_configuration"]))
         capture = os.environ.get("DRAGON_CODEX_CAPTURE_DIRECTORY")
         if capture:
             atomic_write_json(Path(capture) / f"{operation}.client-invocation.json", {

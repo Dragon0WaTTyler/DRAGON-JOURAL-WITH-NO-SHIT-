@@ -267,6 +267,15 @@ def _probe_general_search(config: dict[str, Any]) -> dict[str, Any]:
         raise ResearchAcceptanceError("GENERAL_SEARCH_ENDPOINT_UNSAFE", "acceptance requires a private local search endpoint")
     query = urlencode({"q": "DRAGON acceptance health", "format": "json", "language": config.get("language", "auto"), "categories": config.get("categories", "general")})
     endpoint = f"{base_url.rstrip('/')}/search?{query}"
+    from dragon.acquisition_accounting import active_ledger, fetch_transport
+    if active_ledger() is not None:
+        from dragon.deep_research_executor import _local_searxng_transport
+        response = fetch_transport(_local_searxng_transport, endpoint, int(config["timeout_seconds"]),
+                                   int(config["maximum_bytes"]), kind="search")
+        if response.status != 200 or not response.body:
+            raise ResearchAcceptanceError("GENERAL_SEARCH_UNHEALTHY", f"HTTP {response.status}")
+        return {"status": "PASS", "endpoint": f"{parsed.scheme}://{parsed.netloc}",
+                "http_status": response.status, "bytes_sampled": len(response.body)}
     try:
         with urlopen(Request(endpoint, headers={"Accept": "application/json"}), timeout=int(config["timeout_seconds"])) as response:
             payload = response.read(min(int(config["maximum_bytes"]), 4096))

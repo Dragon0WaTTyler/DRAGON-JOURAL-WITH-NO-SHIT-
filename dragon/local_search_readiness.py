@@ -140,18 +140,28 @@ def check_local_searxng_readiness(root: Path) -> dict:
         return _blocked("LOCAL_SEARXNG_IDENTITY_MISMATCH", "Running container image does not match the locally pinned SearXNG image.", port=port)
 
     connection = HTTPConnection("127.0.0.1", port, timeout=HTTP_TIMEOUT_SECONDS)
+    from dragon.acquisition_accounting import active_ledger
+    ledger = active_ledger()
+    reservation = None
     try:
+        if ledger is not None:
+            reservation, _ = ledger.reserve("fetch", HEALTH_RESPONSE_BYTES, destination=f"http://127.0.0.1:{port}/")
         connection.request("GET", "/", headers={"Accept": "text/html"})
         if connection.sock is not None:
             connection.sock.settimeout(HTTP_TIMEOUT_SECONDS)
         response = connection.getresponse()
-        if response.status != 200 or len(response.read(HEALTH_RESPONSE_BYTES)) != HEALTH_RESPONSE_BYTES:
+        body = response.read(HEALTH_RESPONSE_BYTES)
+        # This readiness probe intentionally reads a prefix, not a complete
+        # body. Keep its reservation; do not label a sampled byte a full GET.
+        if response.status != 200 or len(body) != HEALTH_RESPONSE_BYTES:
             return _blocked("LOCAL_SEARXNG_UNHEALTHY", f"Documented local root health check returned HTTP {response.status} or an empty body.", port=port)
     except TimeoutError:
         return _blocked("LOCAL_SEARXNG_TIMEOUT", "Local SearXNG root health check timed out.", port=port)
     except (OSError, HTTPException):
         return _blocked("LOCAL_SEARXNG_UNAVAILABLE", "Local SearXNG root health check could not connect.", port=port)
     finally:
+        if reservation is not None:
+            ledger.finish(reservation)
         connection.close()
 
     return {

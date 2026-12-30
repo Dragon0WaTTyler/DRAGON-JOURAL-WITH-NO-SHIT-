@@ -237,6 +237,9 @@ def probe_source_routes(
     The result is execution telemetry only.  A working route is never treated
     as an evidence role or a source-credibility score.
     """
+    from dragon.acquisition_accounting import active_ledger, AcquisitionLimit
+    if active_ledger() is not None:
+        raise AcquisitionLimit("ACQUISITION_HEAD_PROBE_UNQUALIFIED")
     normalized = validate_source_registry(coverage)
     routes = [
         item for item in normalized.get("institution_routes", [])

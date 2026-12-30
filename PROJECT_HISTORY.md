@@ -9,6 +9,27 @@
 
 ## Reading this document
 
+### Native provider continuation — 2026-12-30
+
+**[OFFLINE CORRECTION]** Independent review found a cached-preparation parent
+dispatch bypass in candidate `660d6f0`. A recording process mock reproduced it.
+The minimal parent-boundary repair rechecks the existing native capability
+guard before cached preparation and process launch; no child-ledger inheritance
+or authorization bypass is assumed. Targeted zero-dispatch regressions qualify
+this correction only. The architecture limitation and production block remain.
+
+**[VERIFIED NON-GENERATIVE / OFFLINE]** PR #10 is merged and independently
+read back. Subsequent approved Docker/SearXNG non-search readiness and isolated
+Codex 0.180.0 Terra/medium catalog compatibility advanced the operational
+frontier. The new [closure decision](docs/NATIVE-PROVIDER-CLOSURE-DECISION.md)
+retains `HOST_CONTROLLED_TOOL_SUPPRESSION_UNVERIFIED`: known flags and hooks do
+not establish an exhaustive native tool registry or dispatch-deny boundary.
+Offline shared host-acquisition reservations address reproduced transport
+bypasses; unqualified dynamic browser/HEAD routes fail closed in that scope.
+The sealed evidence handoff retains provenance through the one-shot wrapper,
+and full package helpers now bind isolated identity. Publication and genuine
+research qualification remain separate gates. **PRODUCTION_STATUS: BLOCKED.**
+
 - **[DESIGN]**: An explicitly recorded direction or proposal. Where the conversation describes a rule as locked, this denotes design intent, not proof of deployment.
 - **[REMOTE]**: Directly observed in the GitHub repository, a commit or a PR during this archival review. Implementation/status statements in repository documentation are reported as such, not independently executed by this archivist.
 - **[REPORTED]**: An observation or experiment described in an archived conversation or repository audit; the original local evidence was not inspected in this review.
@@ -809,3 +830,17 @@ Docker availability, fresh approved public browser qualification, supported tool
 control, exact model/cost and separate owner/provider authorizations remain open.
 See [the qualification record](docs/NATIVE-PROVIDER-QUALIFICATION.md). Production
 remains BLOCKED; no schedule, delivery, cutover or historical edition changed.
+
+## Native controls and offline evidence preparation — 2026-12-30
+
+A separate continuation preserves reviewed candidate
+`f3401f3e16830fb3874eae5ff2e4240b1ff2e934` for its own publication approval.
+Optional native reasoning and Standard-tier choices now bind prepared requests
+and isolated identity. A source-only capsule bridge prepares provenance-bound
+input for the existing single research call in offline fixtures, without
+promoting evidence or changing downstream finality. Live bridge use is blocked.
+Terra is the owner's preferred candidate, subject to a separately approved
+compatible CLI and account check. No automatic routing or fallback was added.
+Complete closed-tool enforcement and unified acquisition accounting remain
+unverified; production stays BLOCKED. See
+[the implementation boundary](docs/HOST-EVIDENCE-HANDOFF.md).

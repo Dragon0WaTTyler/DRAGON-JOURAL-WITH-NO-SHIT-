@@ -448,6 +448,23 @@ def test_model_environment_change_invalidates_isolated_identity(isolated, monkey
     assert caught.value.code == "ISOLATED_CONFIGURATION_MISMATCH"
 
 
+@pytest.mark.parametrize("name,value", [("DRAGON_CODEX_REASONING_EFFORT", "medium"),
+                                     ("DRAGON_CODEX_SERVICE_TIER", "standard")])
+def test_native_model_options_invalidate_isolated_identity(isolated, monkeypatch, name, value):
+    root, manifest, identity, _ = isolated
+    # Model pin itself already has a separate regression. Bind a new baseline
+    # with a model, then change exactly one additional per-process option.
+    monkeypatch.setenv("DRAGON_CODEX_MODEL", "offline-model")
+    identity = build_identity(root, commit=identity["implementation_sha"],
+        automation_file=identity["production_automation"]["file"],
+        browser_runtime=Path(identity["browser_runtime"]["python_executable"]))
+    manifest.write_text(json.dumps(identity), encoding="utf-8")
+    monkeypatch.setenv(name, value)
+    with pytest.raises(IsolatedAcceptanceError) as caught:
+        validate_manifest(root, manifest)
+    assert caught.value.code == "ISOLATED_CONFIGURATION_MISMATCH"
+
+
 @pytest.mark.parametrize("change", ["path", "bytes", "missing", "mode"])
 def test_native_codex_change_invalidates_isolated_identity(isolated, monkeypatch, tmp_path, change):
     import os
@@ -467,3 +484,30 @@ def test_native_codex_change_invalidates_isolated_identity(isolated, monkeypatch
         validate_manifest(root, manifest)
     assert caught.value.code == ("ISOLATED_PROVIDER_INVALID" if change == "missing"
                                 else "ISOLATED_CONFIGURATION_MISMATCH")
+
+
+def test_package_helper_change_invalidates_isolated_configuration(isolated, monkeypatch):
+    import os
+    root, manifest, identity, _ = isolated
+    original = Path(os.environ["DRAGON_CODEX_BINARY"])
+    package = original.parent / "native-package-fixture"
+    package.mkdir()
+    binary = package / original.name
+    binary.write_bytes(original.read_bytes())
+    monkeypatch.setenv("DRAGON_CODEX_BINARY", str(binary))
+    (package / "helpers").mkdir()
+    helper = package / "helpers/server.exe"
+    helper.write_bytes(b"offline helper never executed")
+    (package / "resources").mkdir()
+    (package / "path").mkdir()
+    (package / "codex-package.json").write_text(json.dumps(dict(layoutVersion=1, version="0.180.0",
+        target="x86_64-pc-windows-msvc", entrypoint=binary.name, execServer="helpers/server.exe",
+        resourcesDir="resources", pathDir="path")))
+    identity = build_identity(root, commit=identity["implementation_sha"],
+        automation_file=identity["production_automation"]["file"],
+        browser_runtime=Path(identity["browser_runtime"]["python_executable"]))
+    manifest.write_text(json.dumps(identity), encoding="utf-8")
+    helper.write_bytes(b"changed helper, same main executable")
+    with pytest.raises(IsolatedAcceptanceError) as error:
+        validate_manifest(root, manifest)
+    assert error.value.code == "ISOLATED_CONFIGURATION_MISMATCH"

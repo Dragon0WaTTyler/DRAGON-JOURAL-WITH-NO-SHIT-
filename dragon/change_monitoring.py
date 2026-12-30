@@ -173,7 +173,8 @@ def monitor_watchlist(
                 else:
                     response = guarded_transport.fetch(target["url"], target["timeout_seconds"], target["maximum_bytes"])[0]
             else:
-                response = transport(target["url"], target["timeout_seconds"], target["maximum_bytes"])
+                from dragon.acquisition_accounting import fetch_transport
+                response = fetch_transport(transport, target["url"], target["timeout_seconds"], target["maximum_bytes"])
             if not 200 <= response.status < 300:
                 raise ChangeMonitoringError("CHANGE_FETCH_FAILED", f"HTTP {response.status}")
             expected = target["expected_content_types"]

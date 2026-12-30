@@ -130,6 +130,7 @@ class RecordingResearchAdapter:
                 record["responded_at"] = datetime.now(timezone.utc).isoformat()
                 atomic_write_json(prefix.with_suffix(".json"), record)
                 self.archive.snapshot()
+        call._accounts_acquisition = getattr(delegate, "_accounts_acquisition", False)
         return call
 
     def execute(self, action):

@@ -1,0 +1,104 @@
+# Host acquisition accounting — offline implementation, incomplete qualification
+
+**PRODUCTION_STATUS: BLOCKED.** This milestone does not enable acquisition.
+The existing 8 actions per round × 2 rounds executor contract is unchanged.
+Those 16 logical actions are not 16 HTTP requests, searches, retries or remote
+model requests.
+
+## Parent dispatch correction
+
+Independent review of `660d6f0447b54ef27909b52eb59167cb8c442f25`
+reproduced a cached-request bypass using an offline process mock. The outer
+native Python adapter could launch because cached preparation skipped its
+capability check and a child does not inherit the parent's active ledger.
+The correction reuses the existing capability guard in the trusted parent,
+both before fresh/cached preparation and immediately before every native
+adapter process dispatch, including articles and health checks. Rejected
+preparation does not consume the one-shot counter. The unconditional
+HOST_CONTROLLED guard remains; DEFAULT behavior outside a scope is unchanged.
+Prior offline results did not cover this case and do not establish closure.
+
+## Reproduced gap and minimal correction
+
+An offline reproduction executed the preserved monitoring implementation twice
+under a one-fetch shared scope: two transport calls occurred and zero aggregate
+reservations were recorded. Monitoring called its transport directly. The default
+source transport also followed redirects internally, and search and browser
+requests had separate per-call bounds. The source-only pilot ledger did not
+compose these routes.
+
+`AcquisitionLedger` adds an explicit SQLite reservation scope. Limits must be
+provided; ceilings cannot exceed the existing proposed 12 search requests,
+24 fetch hops, 10 MB per response and 80 MB total. They may be narrowed. These
+limits grant no access or authorization. Existing per-action, per-source,
+single-hop, timeout, URL safety, source-policy and owner-window gates remain.
+No production configuration enables the scope, and no live command is added.
+
+Each dispatch reserves its response allowance before I/O, using an immediate
+SQLite transaction. Completed response bodies release unused allowance; partial,
+interrupted or unknown transfers retain the whole reservation. Retries consume
+another request. Redirect bodies consume bytes and each next hop needs a fresh
+reservation and URL validation. Search redirects are refused. No extra read byte
+is taken beyond the remaining allowance to detect truncation; unknown/full-buffer
+responses fail conservatively instead. This can block valid large responses.
+
+The process-wide scope is visible to worker threads; overlapping/nested scopes
+are rejected. SQLite reservations also coordinate independent ledger handles.
+Unknown reservations survive reopening, and changed limits or repeated completion
+are rejected. The ledger records destination hashes, stable transfer IDs, kind,
+time, reserved/actual bytes and completion state. It does not contain raw URLs,
+queries, source bodies or credentials. A completed transfer means downloaded
+body accounting only, never accepted evidence. The ordinary pilot capsule store
+still owns source identity, capture hashes and extraction provenance.
+
+## Entry-point coverage matrix
+
+| Acquisition route | Actual entry point | Shared scope behavior | Verified evidence / remaining gap |
+| --- | --- | --- | --- |
+| Source monitoring | `monitor_watchlist` | Transport wrapper; guarded fresh pilot calls use its underlying hop accounting | Offline shared exhaustion reproduction/regression; reused captures do not become new requests |
+| RSS/Atom discovery | configured feed/search adapters, `_configured_feed_results` | Feed GETs and query dispatches counted distinctly at existing transport calls | Common transport coverage; parsing cannot promote a discovery record to evidence |
+| SearXNG | `SearxngSearchAdapter`, `_local_searxng_transport` | Search count plus aggregate body bytes, redirects refused | Offline adapter and HTTP fixtures; no live parsed-result search performed |
+| Search preflight | `_probe_general_search` | Its real query consumes the same search budget in scope | No special free health query; service-root readiness remains non-search |
+| Static HTML | `_fetch`, `default_transport` | Shared fetch reservation; each redirect separately charged | Exhaustion, redirects, failure bodies, partial reads and retries tested offline |
+| Structured documents | `fetch_and_extract_source` | Same accounted HTTP body before local extraction | No separate free PDF/JSON/CSV download route; local parsing is not another fetch |
+| Optional RSS/GDELT query adapters | adapter transport dispatch | Shared search/byte reservations when called | Existing enablement unchanged; no new backend enabled |
+| Guarded pilot transport | `PilotTransport.fetch` single-hop dispatch | Shared reservation in addition to stricter pilot policy/ledger | Original policy/capsule gates retained; transparent receipt wrappers preserve accounting markers |
+| Dynamic browser/navigation/subresources | `DynamicBrowserExtractor.extract` | Rejected before readiness or worker launch in an active scope | Child-process route accounting unsupported here; browser cannot silently bypass the shared limits |
+| Source HEAD health probes | `probe_source_routes` | Rejected before transport in scope | HEAD redirect accounting not qualified; do not substitute an unapproved GET |
+| Local SearXNG root readiness | pinned readiness checker | Fetch attempt and sampled-body reservation, retained as unknown | No search results or complete-response claim from HTTP 200/prefix |
+| Provider invocation | `OneShotProviderResearch` | Durable single local invocation boundary in an active scope; unknown failures retained | Existing one-shot wrapper and native guard retained; remote requests/tokens/cost unbounded by this counter |
+| Native source-capable tools | Codex adapter capability guard | Launch rejected in active acquisition scope | HOST_CONTROLLED remains unverified; no native-tool traffic is relabeled host-accounted |
+
+Caller-provided transports are trusted integration boundaries, not arbitrary
+untrusted network sandboxes. Hidden redirects reported by a custom transport
+cause conservative failure, but the ledger cannot undo earlier uninstrumented
+traffic. Complete normal-path qualification therefore requires the fixed reviewed
+adapters, a bound ledger/configuration and supported browser accounting (or an
+approved policy that blocks that required route without losing acceptance quality).
+No complete daily acquisition acceptance or isolated live eligibility is claimed.
+
+Body accounting covers bytes returned through the application transport, not TCP,
+TLS, headers, DNS, upstream search-engine traffic or background browser buffers.
+Request timeouts and the owner window remain separate constraints. No aggregate
+wire-byte, financial, token or backend request ceiling follows from this ledger.
+
+## Evidence handoff and durability
+
+The existing sealed `HostEvidenceHandoff` still verifies its original manifest,
+request ledger, capsule body/extraction hashes, literal passage locators and
+qualification gates. It continues to label its accounting as sealed pilot fetches
+only; these old captures are not retroactively relabeled as unified acquisition.
+ACCOUNTABILITY and SERVICE, all fixed sections, primary evidence, independent
+corroboration and claim-level provenance remain pending verification requirements.
+
+An offline test passes the unchanged package through the normal native payload
+builder and the real one-shot capture wrapper. It preserves references and hashes,
+clamps provider-claimed verification and rejects another invocation. It does not
+enable the live handoff guard, prove genuine research quality or grant finality.
+
+The acceptance runner snapshots an explicitly active ledger into its private run
+artifacts at checkpoints, preflight failure and completion. SQLite preserves
+unfinished reservations independently. No production scope is selected implicitly.
+Failure-only native responses and diagnostics retain their existing handling.
+Regression counts, exact commit, complete diff and recovery bundle are recorded
+in the private publication packet; fixtures remain labeled offline verification.

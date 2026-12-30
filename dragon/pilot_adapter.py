@@ -22,6 +22,8 @@ class PilotResearchAdapter:
             capsule.update(reference=reference, captures=captures)
             return response
 
+        guarded._accounts_acquisition = type(self.transport) is PilotTransport
+
         try:
             result = fetch_and_extract_source(str(action["target"]), timeout_seconds=action["timeout_seconds"],
                                               transport=guarded, fallback_extractor=None, dynamic_only=False)

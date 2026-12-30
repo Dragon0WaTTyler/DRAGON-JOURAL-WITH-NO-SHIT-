@@ -258,6 +258,8 @@ class DynamicBrowserExtractor:
         return self.extract(response,reason)
 
     def extract(self,response,reason,*,lineage=None):
+        from dragon.acquisition_accounting import require_accountable_browser
+        require_accountable_browser()
         self.last_receipt=None
         try:
             value=self._extract(response,reason,lineage=lineage)
