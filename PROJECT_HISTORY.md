@@ -11,6 +11,13 @@
 
 ### Native provider continuation — 2026-12-30
 
+**[OFFLINE CORRECTION]** Independent review found a cached-preparation parent
+dispatch bypass in candidate `660d6f0`. A recording process mock reproduced it.
+The minimal parent-boundary repair rechecks the existing native capability
+guard before cached preparation and process launch; no child-ledger inheritance
+or authorization bypass is assumed. Targeted zero-dispatch regressions qualify
+this correction only. The architecture limitation and production block remain.
+
 **[VERIFIED NON-GENERATIVE / OFFLINE]** PR #10 is merged and independently
 read back. Subsequent approved Docker/SearXNG non-search readiness and isolated
 Codex 0.180.0 Terra/medium catalog compatibility advanced the operational

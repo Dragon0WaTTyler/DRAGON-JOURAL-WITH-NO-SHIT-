@@ -5,6 +5,19 @@ The existing 8 actions per round × 2 rounds executor contract is unchanged.
 Those 16 logical actions are not 16 HTTP requests, searches, retries or remote
 model requests.
 
+## Parent dispatch correction
+
+Independent review of `660d6f0447b54ef27909b52eb59167cb8c442f25`
+reproduced a cached-request bypass using an offline process mock. The outer
+native Python adapter could launch because cached preparation skipped its
+capability check and a child does not inherit the parent's active ledger.
+The correction reuses the existing capability guard in the trusted parent,
+both before fresh/cached preparation and immediately before every native
+adapter process dispatch, including articles and health checks. Rejected
+preparation does not consume the one-shot counter. The unconditional
+HOST_CONTROLLED guard remains; DEFAULT behavior outside a scope is unchanged.
+Prior offline results did not cover this case and do not establish closure.
+
 ## Reproduced gap and minimal correction
 
 An offline reproduction executed the preserved monitoring implementation twice
