@@ -238,14 +238,25 @@ def probe_source_routes(
     as an evidence role or a source-credibility score.
     """
     from dragon.acquisition_accounting import active_ledger, AcquisitionLimit
-    if active_ledger() is not None:
+    ledger = active_ledger()
+    if ledger is not None and (transport is not None or type(timeout_seconds) is not int or timeout_seconds <= 0):
         raise AcquisitionLimit("ACQUISITION_HEAD_PROBE_UNQUALIFIED")
     normalized = validate_source_registry(coverage)
     routes = [
         item for item in normalized.get("institution_routes", [])
         if item.get("status") in {"VERIFIED_WORKING", "VERIFIED_DISCOVERY_ONLY"}
     ][:max(0, int(max_routes))]
-    if transport is None:
+    if ledger is not None:
+        # A GET-only policy cannot authorize HEAD. Keep these routes blocked
+        # until an explicit policy-bound HEAD interface is qualified.
+        if any(item.get("request_policy_required") for item in routes):
+            raise AcquisitionLimit("ACQUISITION_HEAD_PROBE_UNQUALIFIED")
+        from dragon.discovery import accounted_http
+        def transport(url: str, timeout: int):
+            response = accounted_http(url, timeout, ledger.limits["response_bytes"],
+                                      method="HEAD", source_registry=normalized)
+            return response.status, response.url
+    elif transport is None:
         def transport(url: str, timeout: int):
             request = Request(url, headers={"User-Agent": "DRAGON-source-health/1.0"}, method="HEAD")
             with urlopen(request, timeout=timeout) as response:  # nosec B310 - URLs are validated HTTPS routes
@@ -265,6 +276,8 @@ def probe_source_routes(
             reason = None if ok else f"HTTP_{status_code}"
         except Exception as exc:  # telemetry must classify failures, not abort the run
             status, reason, status_code, final_url = "TRANSIENT_FAILURE", type(exc).__name__, None, url
+            if isinstance(exc, AcquisitionLimit) and exc.code == "ACQUISITION_HEAD_POLICY_REQUIRED":
+                reason = exc.code
         results.append({
             "route_id": route["route_id"], "source_id": route["source_id"],
             "url": url, "status": status, "http_status": status_code,
