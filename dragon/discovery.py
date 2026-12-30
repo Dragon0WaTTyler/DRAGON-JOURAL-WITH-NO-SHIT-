@@ -860,9 +860,13 @@ def discover_rss(xml: bytes, *, provider_id: str, endpoint: str) -> list[dict]:
     return candidates
 
 
-def accounted_http(url: str, timeout_seconds: int, maximum_bytes: int, *, local_search=False) -> FetchResponse:
+def accounted_http(url: str, timeout_seconds: int, maximum_bytes: int, *, local_search=False,
+                   method="GET") -> FetchResponse:
     """Single-hop dispatches: redirects consume another reservation before I/O."""
     from dragon.acquisition_accounting import AcquisitionLimit, transfer
+
+    if method not in {"GET", "HEAD"} or method == "HEAD" and local_search:
+        raise AcquisitionLimit("ACQUISITION_METHOD_UNQUALIFIED")
 
     class NoRedirect(HTTPRedirectHandler):
         def redirect_request(self, *args, **kwargs):
@@ -877,11 +881,19 @@ def accounted_http(url: str, timeout_seconds: int, maximum_bytes: int, *, local_
 
     current = url
     redirects = 0
+    visited = set()
     while True:
         if not local_search:
             _validate_source_url(current, resolve_dns=True)
+        if method == "HEAD":
+            # Encoding removes fragments, so fragment-only loops cannot dispatch.
+            identity = _encode_request_url(current)
+            if identity in visited:
+                raise AcquisitionLimit("ACQUISITION_REDIRECT_LOOP")
+            visited.add(identity)
         def dispatch(cap):
-            request = Request(_encode_request_url(current), headers={"User-Agent": "DRAGON/5 bounded acquisition"})
+            request = Request(_encode_request_url(current), method=method,
+                              headers={"User-Agent": "DRAGON/5 bounded acquisition"})
             try:
                 response = build_opener(NoRedirect()).open(request, timeout=timeout_seconds)
             except HTTPError as exc:
@@ -890,14 +902,21 @@ def accounted_http(url: str, timeout_seconds: int, maximum_bytes: int, *, local_
                 if response.geturl() != _encode_request_url(current):
                     raise AcquisitionLimit("ACQUISITION_HIDDEN_REDIRECT")
                 declared = response.headers.get("Content-Length")
-                if declared is not None and (not declared.isdecimal() or int(declared) > cap):
+                if method != "HEAD" and declared is not None and (not declared.isdecimal() or int(declared) > cap):
                     raise AcquisitionLimit("ACQUISITION_RESPONSE_LIMIT")
                 body = response.read(cap)
-                if ((declared is not None and len(body) != int(declared))
+                # HEAD Content-Length describes GET representation bytes, not a
+                # transferred body. Only bytes exposed by read() are accounted.
+                # A nonconforming exposed body fails with the full reservation;
+                # unread socket/TLS buffers are outside application accounting.
+                if method == "HEAD" and body:
+                    raise AcquisitionLimit("ACQUISITION_HEAD_BODY_UNEXPECTED")
+                if method != "HEAD" and ((declared is not None and len(body) != int(declared))
                         or (declared is None and len(body) == cap)):
                     raise AcquisitionLimit("ACQUISITION_TRANSFER_INCOMPLETE")
                 return Hop(body, int(response.status), response.headers.get_content_type(), response.headers.get("Location"))
-        hop = transfer(dispatch, maximum_bytes, destination=current)
+        hop = transfer(dispatch, maximum_bytes, kind="fetch" if method == "HEAD" else None,
+                       destination=current)
         if hop.status not in {301, 302, 303, 307, 308}:
             return FetchResponse(current, hop.status, hop.content_type, hop.body, redirects)
         if local_search or not hop.location or redirects >= 10:

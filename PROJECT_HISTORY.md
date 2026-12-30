@@ -844,3 +844,25 @@ compatible CLI and account check. No automatic routing or fallback was added.
 Complete closed-tool enforcement and unified acquisition accounting remain
 unverified; production stays BLOCKED. See
 [the implementation boundary](docs/HOST-EVIDENCE-HANDOFF.md).
+
+## Bounded HEAD acquisition accounting — 2026-12-30
+
+From PR #11 merge `0720c7ec0e56cbcdafb20ebca1ed945a80758907` (source tree
+`c997a5f3f8fe61de1b4bffb7cf64b5bb5c8233df`), a focused offline milestone
+reuses the existing guarded HTTP path for source-health HEAD probes. Each
+dispatch, redirect hop and explicit retry consumes a durable shared fetch
+reservation. Existing public URL checks and timeout handling remain; redirect
+loops and excessive hops fail closed. Unknown/interrupted transfers retain
+their full allowance. Custom transports and source-policy-required routes
+remain unqualified. The original out-of-scope behavior is preserved.
+
+Local fixtures reproduce the prior guard and urllib's internal redirects, then
+verify bounded dispatch and application-body accounting. HEAD representation
+Content-Length is not downloaded body bytes; unsolicited wire bytes hidden by
+the HTTP client remain unmeasurable. No wire-byte ceiling or evidence quality
+follows from a successful health probe. Native suppression and parent dispatch
+guards, one-shot invocation, 16 executor actions, existing budgets, mandatory
+lanes, provenance/finality and the frozen Terra compatibility environment remain
+unchanged. No live acquisition, generation or source publication was performed;
+review/owner authorization remain separate and production stays BLOCKED. See
+[the verified boundary](docs/UNIFIED-ACQUISITION-ACCOUNTING.md#bounded-head-health-probes).

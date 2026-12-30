@@ -62,13 +62,33 @@ acceptance remain unverified.
 
 The [closure decision and route matrix](NATIVE-PROVIDER-CLOSURE-DECISION.md)
 records the exact supported-control boundary. A new offline shared acquisition
-ledger closes known host transport bypasses and rejects unaccounted browser/HEAD
+ledger closes known host transport bypasses and rejects unaccounted browser/custom HEAD
 routes in its opt-in scope. Full daily acquisition remains unqualified. The
 sealed handoff preserves provenance through the one-shot payload path offline.
 No generation, public browser probe, production scope or scheduler activation
 follows from these checks. Fresh qualification must bind the final clean source
 and every relevant package helper. Private evidence and operational details stay
 outside the public repository.
+
+## Bounded HEAD implementation · 2026-12-30
+
+This focused milestone starts from PR #11's verified merge
+`0720c7ec0e56cbcdafb20ebca1ed945a80758907`, source tree
+`c997a5f3f8fe61de1b4bffb7cf64b5bb5c8233df`. Offline fixtures now qualify
+default source-health HEAD dispatches in the shared acquisition scope using
+the existing guarded HTTP transport: one reservation per hop or retry, URL
+validation, redirect bounds and conservative failure accounting. Custom HEAD
+transports and routes requiring an explicit source request policy remain blocked.
+See [the exact accounting semantics and limits](UNIFIED-ACQUISITION-ACCOUNTING.md#bounded-head-health-probes).
+
+This is application-body/request accounting, not aggregate wire-byte enforcement
+or research acceptance. Health success grants no evidence role. Native parent
+guards, HOST_CONTROLLED_TOOL_SUPPRESSION_UNVERIFIED, single provider invocation,
+the 16-action executor, mandatory lanes, budget ceilings and evidence finality
+are unchanged. The frozen Terra 6.1 Medium compatibility environment is preserved.
+No SearXNG reconciliation, dynamic browser accounting, generation, acquisition,
+publication, scheduler activation or cutover is included. Production remains
+BLOCKED; independent review and owner publication authorization remain pending.
 
 The following paragraph records the earlier PR #10 qualification, before the
 Docker/SearXNG and Terra compatibility work:

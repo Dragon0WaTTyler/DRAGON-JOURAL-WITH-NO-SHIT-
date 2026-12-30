@@ -64,7 +64,7 @@ still owns source identity, capture hashes and extraction provenance.
 | Optional RSS/GDELT query adapters | adapter transport dispatch | Shared search/byte reservations when called | Existing enablement unchanged; no new backend enabled |
 | Guarded pilot transport | `PilotTransport.fetch` single-hop dispatch | Shared reservation in addition to stricter pilot policy/ledger | Original policy/capsule gates retained; transparent receipt wrappers preserve accounting markers |
 | Dynamic browser/navigation/subresources | `DynamicBrowserExtractor.extract` | Rejected before readiness or worker launch in an active scope | Child-process route accounting unsupported here; browser cannot silently bypass the shared limits |
-| Source HEAD health probes | `probe_source_routes` | Rejected before transport in scope | HEAD redirect accounting not qualified; do not substitute an unapproved GET |
+| Source HEAD health probes | `probe_source_routes` default transport | Shared fetch reservation before each explicit HEAD hop; manual redirects validate each destination | Offline qualified for public routes without a required bound request policy; custom transports and policy-required routes remain blocked; application-body semantics below |
 | Local SearXNG root readiness | pinned readiness checker | Fetch attempt and sampled-body reservation, retained as unknown | No search results or complete-response claim from HTTP 200/prefix |
 | Provider invocation | `OneShotProviderResearch` | Durable single local invocation boundary in an active scope; unknown failures retained | Existing one-shot wrapper and native guard retained; remote requests/tokens/cost unbounded by this counter |
 | Native source-capable tools | Codex adapter capability guard | Launch rejected in active acquisition scope | HOST_CONTROLLED remains unverified; no native-tool traffic is relabeled host-accounted |
@@ -81,6 +81,80 @@ Body accounting covers bytes returned through the application transport, not TCP
 TLS, headers, DNS, upstream search-engine traffic or background browser buffers.
 Request timeouts and the owner window remain separate constraints. No aggregate
 wire-byte, financial, token or backend request ceiling follows from this ledger.
+
+## Bounded HEAD health probes
+
+The pre-change fixture reproduces `ACQUISITION_HEAD_PROBE_UNQUALIFIED` with zero
+dispatches for the default route in an active scope. A separate local-byte
+urllib handler fixture demonstrates why reserving around the old `urlopen`
+call would be insufficient: a single opener invocation dispatches both the
+initial HEAD and its redirect internally. The original out-of-scope path is
+preserved, including its existing urllib redirect behavior.
+
+In scope, only the default health transport is qualified. It reuses
+`discovery.accounted_http`, its no-automatic-redirect handler and the existing
+SQLite `transfer` reservation; there is no second HTTP stack or ledger. HEAD
+counts as **fetch**, sharing the existing fetch count and body allowance with
+GETs and monitoring. Before each HTTP open it durably reserves one fetch and
+up to the configured per-response allowance, narrowed by remaining aggregate
+bytes. Exhausted request or byte budgets prevent that open. Request parameters
+must include a positive integer timeout; the supplied timeout reaches every hop.
+There is no implicit GET fallback, automatic retry, new budget or enablement.
+A caller retry is another request and another reservation.
+
+Redirects 301/302/303/307/308 remain HEAD, each with fresh public-HTTPS URL/DNS
+validation and reservation. Private/reserved addresses, credentials, unsafe
+ports and schemes fail through the existing source URL checks. At most ten
+redirects follow the initial dispatch. Repeated encoded destinations (including
+fragment-only loops), missing locations and excessive hops fail closed before
+another dispatch. This preserves the existing URL/DNS security boundary; it
+does not add DNS pinning, proxy containment or a network sandbox.
+
+**Exact HEAD response-byte semantics:** the measured quantity is the bytes
+exposed by the application's `response.read(allowance)`, never HTTP headers or
+wire traffic. A conforming HEAD exposes an empty body and completes with
+`actual=0`, releasing its unused allowance; it still consumes its fetch request.
+HEAD `Content-Length` describes a GET representation and is neither read as a
+body length nor charged as transferred bytes. Transfer-Encoding metadata does
+not establish a transferred HEAD body either. Any nonempty body exposed to the
+application is rejected, including on redirects and error responses; its entire
+reservation remains `FAILED_UNKNOWN`. No body contents enter the ledger.
+Connection/read/close failures or interruptions also retain the whole allowance.
+If interrupted before durable completion, `STARTED` remains fully charged on
+reopen. Successful previous hops remain independently complete.
+
+**Observable-body limitation:** Python's HTTP client suppresses entity reads
+for HEAD. A malicious server may send unsolicited bytes that remain in socket,
+TLS or HTTP buffers and are discarded when the response closes. The local-byte
+HTTP fixture explicitly verifies this case: empty application body, zero measured
+body bytes, one charged request. Such bytes cannot be detected, quantified or
+bounded by this ledger. This qualification therefore provides no aggregate
+wire-byte enforcement or guarantee that the remote peer sent no body. Unexpected
+bytes exposed by a transport fail conservatively; unread wire bytes are outside
+the stated metric. No extra sentinel read or GET is used to discover them.
+
+Every caller-supplied HEAD transport remains blocked before dispatch, even if
+it claims an accounting marker. If any selected route has
+`request_policy_required`, the whole probe call remains blocked with
+`ACQUISITION_HEAD_PROBE_UNQUALIFIED` before any dispatch. The existing exact
+source request policy authorizes GET only and cannot silently authorize HEAD.
+No source policy, request window, evidence or publication gate is relaxed.
+Per-route dispatch failures retain existing failure telemetry; interrupts
+propagate. A successful health result never grants accepted evidence,
+source credibility or corroboration. Destination hashes are the only URL
+identities added to the ledger; queries, credentials, private URLs and source
+bodies are never recorded there.
+
+`tests/test_v5_head_acquisition_accounting.py` uses recording openers, real
+urllib redirect handling and `http.client` framing over local byte fixtures.
+It covers success, exhaustion, redirect hops/security/loops/hop limits, retries,
+partial failure/interruption/reopen, concurrent request reservations, shared
+ledger handles, unexpected exposed bodies, hidden wire bodies, no GET fallback,
+required-policy/custom-transport guards and unchanged out-of-scope behavior.
+The acquisition, native parent-dispatch and one-shot guards remain unchanged.
+Dynamic browser accounting, SearXNG reconciliation, native tool suppression,
+remote model/cost limits and full daily acquisition acceptance remain unqualified.
+No live acquisition or generation is part of this evidence.
 
 ## Evidence handoff and durability
 
