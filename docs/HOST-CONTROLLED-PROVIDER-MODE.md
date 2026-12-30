@@ -1,5 +1,11 @@
 # Minimal host-controlled provider mode — implementation stopped at capability boundary
 
+Continuation: [offline host evidence preparation](HOST-EVIDENCE-HANDOFF.md)
+adds configurable native request choices and a guarded capsule-to-input bridge.
+It does not establish a closed profile or unified acquisition accounting; the
+unavailable-mode status below remains in force. Earlier evidence and dates
+remain historical.
+
 Branch: `codex/dragon-evidence-repair`; baseline `c3978faf489c35dabad7063a32e1b0dec42ec8ac`.
 This milestone uses the completed readiness assessment without repeating it.
 **NO-GO for execution. This is a guarded unavailable mode, not an operational host-controlled researcher.**

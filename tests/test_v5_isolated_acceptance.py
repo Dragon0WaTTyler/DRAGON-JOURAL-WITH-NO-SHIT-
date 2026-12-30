@@ -448,6 +448,23 @@ def test_model_environment_change_invalidates_isolated_identity(isolated, monkey
     assert caught.value.code == "ISOLATED_CONFIGURATION_MISMATCH"
 
 
+@pytest.mark.parametrize("name,value", [("DRAGON_CODEX_REASONING_EFFORT", "medium"),
+                                     ("DRAGON_CODEX_SERVICE_TIER", "standard")])
+def test_native_model_options_invalidate_isolated_identity(isolated, monkeypatch, name, value):
+    root, manifest, identity, _ = isolated
+    # Model pin itself already has a separate regression. Bind a new baseline
+    # with a model, then change exactly one additional per-process option.
+    monkeypatch.setenv("DRAGON_CODEX_MODEL", "offline-model")
+    identity = build_identity(root, commit=identity["implementation_sha"],
+        automation_file=identity["production_automation"]["file"],
+        browser_runtime=Path(identity["browser_runtime"]["python_executable"]))
+    manifest.write_text(json.dumps(identity), encoding="utf-8")
+    monkeypatch.setenv(name, value)
+    with pytest.raises(IsolatedAcceptanceError) as caught:
+        validate_manifest(root, manifest)
+    assert caught.value.code == "ISOLATED_CONFIGURATION_MISMATCH"
+
+
 @pytest.mark.parametrize("change", ["path", "bytes", "missing", "mode"])
 def test_native_codex_change_invalidates_isolated_identity(isolated, monkeypatch, tmp_path, change):
     import os

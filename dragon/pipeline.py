@@ -169,6 +169,7 @@ def build_stage_definitions(
     seed_research_packet: dict | None = None,
     offline_replay: bool = False,
     continuity_context: dict | None = None,
+    host_evidence_handoff=None,
 ) -> list[StageDefinition]:
     """Build V5 stages.
 
@@ -180,6 +181,14 @@ def build_stage_definitions(
     """
     archive_provider = archive_provider or DisabledGitArchiveProvider()
     whatsapp_provider = whatsapp_provider or DisabledWhatsAppProvider()
+    if host_evidence_handoff is not None:
+        from dragon.host_evidence_handoff import HostEvidenceHandoff
+        if type(host_evidence_handoff) is not HostEvidenceHandoff or seed_research_packet is not None:
+            raise ValueError("HOST_EVIDENCE_HANDOFF_INVALID_OR_SEED_CONFLICT")
+        if not synthetic and not offline_replay:
+            # Input preparation is qualified offline only. Neither the closed
+            # native profile nor unified production accounting is established.
+            raise ValueError("HOST_CONTROLLED_TOOL_SUPPRESSION_UNVERIFIED")
     def source_monitoring(context: StageContext) -> StageResult:
         config_path = context.root / "config" / "change-watchlist.yaml"
         schema_path = context.root / "config" / "change-watchlist-schema.json"
@@ -280,14 +289,26 @@ def build_stage_definitions(
         targeting_path = context.run_dir / "research" / "targeting-request.json"
         if not synthetic:
             atomic_write_json(targeting_path, provider_input["research_targeting"])
+        handoff_outputs = ()
+        if host_evidence_handoff is not None:
+            from dragon.pilot_runner import PilotRunError
+            try:
+                handoff = host_evidence_handoff.prepare(context.edition_date)
+            except (PilotRunError, OSError, ValueError, KeyError, TypeError) as exc:
+                raise StageFailure("HOST_EVIDENCE_HANDOFF_INVALID", str(exc)) from exc
+            provider_input["host_acquired_evidence"] = handoff
+            handoff_path = context.run_dir / "research" / "host-evidence-handoff.json"
+            atomic_write_json(handoff_path, handoff)
+            handoff_outputs = (handoff_path,)
         try:
             packet = provider.research(context.edition_date, provider_input)
         except ProviderError as exc:
-            raise StageFailure(exc.code, exc.detail) from exc
+            raise StageFailure(exc.code, exc.detail, outputs=handoff_outputs) from exc
         packet["provider_mode"] = provider.mode
         path = context.run_dir / "research" / "research-packet.json"
         atomic_write_json(path, packet)
-        return StageResult((continuity_path, path, *((targeting_path,) if not synthetic else ())), inputs=inputs)
+        return StageResult((continuity_path, path, *((targeting_path,) if not synthetic else ()),
+                            *handoff_outputs), inputs=inputs)
 
     def articles(context: StageContext) -> StageResult:
         recovered_packet_path = context.run_dir / "research" / "recovered-research-packet.json"

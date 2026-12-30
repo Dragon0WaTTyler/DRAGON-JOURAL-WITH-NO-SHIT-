@@ -809,3 +809,17 @@ Docker availability, fresh approved public browser qualification, supported tool
 control, exact model/cost and separate owner/provider authorizations remain open.
 See [the qualification record](docs/NATIVE-PROVIDER-QUALIFICATION.md). Production
 remains BLOCKED; no schedule, delivery, cutover or historical edition changed.
+
+## Native controls and offline evidence preparation — 2026-12-30
+
+A separate continuation preserves reviewed candidate
+`f3401f3e16830fb3874eae5ff2e4240b1ff2e934` for its own publication approval.
+Optional native reasoning and Standard-tier choices now bind prepared requests
+and isolated identity. A source-only capsule bridge prepares provenance-bound
+input for the existing single research call in offline fixtures, without
+promoting evidence or changing downstream finality. Live bridge use is blocked.
+Terra is the owner's preferred candidate, subject to a separately approved
+compatible CLI and account check. No automatic routing or fallback was added.
+Complete closed-tool enforcement and unified acquisition accounting remain
+unverified; production stays BLOCKED. See
+[the implementation boundary](docs/HOST-EVIDENCE-HANDOFF.md).
