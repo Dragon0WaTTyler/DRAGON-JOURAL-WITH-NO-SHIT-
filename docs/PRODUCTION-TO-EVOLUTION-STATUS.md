@@ -1,15 +1,39 @@
 # DRAGON production-to-evolution phase status
 
-Current repository register: 2026-10-05. This records implementation and scoped
-acceptance, not an external Goal or production-complete declaration. Historical
-September counts/trials remain in dated ledgers; fresh Git/test/live evidence is
-in [the reconciliation report](REPOSITORY-RECONCILIATION-2026-10-05.md).
+Current status after PR [#8](https://github.com/Dragon0WaTTyler/DRAGON-JOURAL-WITH-NO-SHIT-/pull/8)
+merged: **GITHUB_RECONCILIATION_COMPLETE**. **PRODUCTION_STATUS: BLOCKED**.
+The reconciliation merge is `c76eb75a93d874d340387c4b723b05633a02102b`.
+Future development starts from freshly fetched `origin/main`; record its
+actual SHA. [The reconciliation record](RECONCILIATION-2026-12-29.md) details
+the integrated source, review and offline verification. The October report
+and dated sections below remain historical records.
+
+## Next acceptance priorities
+
+1. **Native Provider Acceptance**. Qualify the existing provider lifecycle,
+   authorization, containment and runtime through the applicable bounded
+   acceptance process. A live provider attempt requires the existing explicit
+   owner authorization and separate provider authorization. See
+   [provider lifecycle](PROVIDER-PROCESS-LIFECYCLE.md) and
+   [isolated acceptance](ISOLATED-ACCEPTANCE.md).
+2. **Genuine Research Acceptance**. Following the applicable provider and
+   environment qualification, establish actual authorized acquisition,
+   mandatory research lanes, qualified primary sources and independent
+   corroboration within the existing budgets and fail-closed gates. Preserve
+   claim-level provenance and truthful incomplete outcomes.
+
+Neither priority authorizes a live call by itself. Editorial and Arabic visual
+review, a real validated PDF and EPUB, archive read-back, unattended recovery
+trials and the documented cutover remain separate acceptance milestones.
+Offline verification and repository promotion do not establish production
+acceptance.
+
 
 | Phase | Status | Evidence and remaining dependency |
 | --- | --- | --- |
-| 1. Canonical development baseline | TESTED OFFLINE | Latest valid lineage selected, remote archive history merged, immutable data preserved; final Windows regression 995 passed / 2 skipped. Repository sync is distinct from runtime activation. |
+| 1. Canonical development baseline | MERGED / VERIFIED | PR #8 integrated on main. Final Windows offline 1,607 passed / 66 skipped. Post-merge Linux CI 1,594 passed / 66 skipped / 3 warnings. Source synchronization is distinct from runtime acceptance. |
 | 2. Real V5 production proof | BLOCKED | Research-only provider/retrieval trials and strict gates exist. No accepted complete real Arabic edition or human comparison. |
-| 3. Scheduler and production cutover | BLOCKED | Exactly one local Codex automation is configured but PAUSED; cutover switches stay disabled pending the acceptance plan. |
+| 3. Scheduler and production cutover | BLOCKED | The last documented local Codex automation was PAUSED; verify live state separately. Cutover remains subject to the acceptance plan. |
 | 4. Source intelligence and hard research | PARTIALLY VERIFIED | Origin/wire analysis, hard targeting, mandatory ladders, exact artifacts, bounded scheduling and dynamic extraction adapter exist. Fresh coverage/closure is not guaranteed. |
 | 5. Journalism verification | TESTED OFFLINE / real quality pending | Claim graph, adversarial/fact gates and editor contracts exist; real coherent Arabic newspaper review remains. |
 | 6. Scientific evidence engine | PARTIAL | Science-integrity passports/gates exist; external literature/full-text research adapters remain disabled/unintegrated. |
@@ -23,7 +47,7 @@ Only genuine runtime-bound evidence can advance production acceptance. Follow
 [LOCAL-CUTOVER.md](LOCAL-CUTOVER.md); neither offline tests nor GitHub merging
 permits fabricated reviews, activation flags or retirement of the V4 fallback.
 
-## Cloud development reconciliation, 2026-12-12
+## Historical update: Cloud development reconciliation, 2026-12-12
 
 This remains the canonical roadmap. The existing phase register is preserved.
 Windows remains the production owner and status remains **PRODUCTION_BLOCKED**.
@@ -31,19 +55,19 @@ The [reconciled source guide](CODEX-CLOUD-MIGRATION.md) brings repository skill
 discovery, setup and a bounded cross-format fixture onto the newer history.
 This qualifies only the recorded development checks.
 
-The next implementation milestone is the Arabic cover shaping defect. Inspect
+At that date, the next implementation milestone was the Arabic cover shaping defect. Inspect
 Pillow text layout with the existing reshaping/bidi path, then demonstrate
 correct joined Arabic and RTL word order on the canonical cover in HTML, PDF
 and EPUB. Preserve the canonical lineage assertions and record visual review.
-The current automated PASS does not resolve the observed malformed/reversed
-cover text. No repair, provider qualification or production activation occurs
-in reconciliation. See [the record](CLOUD-SOURCE-RECONCILIATION-2026-12-12.md).
+The automated PASS recorded then did not resolve the observed malformed/reversed
+cover text. That historical reconciliation did not repair it, qualify providers
+or activate production. See [the record](CLOUD-SOURCE-RECONCILIATION-2026-12-12.md).
 
-## Core roadmap resumed, 2026-12-13
+## Historical update: Core roadmap resumed, 2026-12-13
 
-Persistent-state migration is **PAUSED**. Existing historical packages and
+At that date, persistent-state migration was **PAUSED**. Historical packages and
 encrypted archives remain local: no deletion, upload, decryption or transfer.
-The active development baseline is visual stabilization commit
+The development baseline recorded at that time was visual stabilization commit
 `4818adb075c5c1cad0020728e27d90fd4518c496`; its Arabic typography and PDF
 pagination work supersede the next-milestone paragraph above. Preserve the
 [completed visual evidence](VISUAL-RENDERING-STABILIZATION.md).
@@ -51,10 +75,11 @@ pagination work supersede the next-milestone paragraph above. Preserve the
 Phase 8 now includes the [offline Cover Director artwork handoff](COVER-SKILL-INTEGRATION.md):
 complete v1.1.0 instructions and supported concept feed a preparation request;
 an opt-in receipt-bound local PNG feeds the existing canonical cover compositor.
-The default fallback remains, and no provider execution backend is enabled.
-Synthetic fixtures validate both paths and HTML/PDF/EPUB cover identity.
+The recorded fallback remained in use, with no provider execution backend enabled
+at that time. Synthetic fixtures validate both paths and HTML/PDF/EPUB cover
+identity.
 
-The next cover milestone requires separately authorized artwork execution and
+The next real-cover acceptance milestone still requires separately authorized artwork execution and
 human review of the complete skill checklist on an approved real editorial
 bundle. It cannot be inferred from synthetic tests or interactive tool
 availability. Other roadmap phases keep their recorded status. Windows remains

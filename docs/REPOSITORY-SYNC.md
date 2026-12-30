@@ -1,10 +1,11 @@
 # Source control and publication
 
 `origin/main` is the authority for reviewed source and development documentation.
-The recovery PR is a proposed update. Until it merges, start work that needs
-those changes at the **verified remote recovery tip** and target that branch
-for dependent review. After promotion, fetch main and base new work there.
-Do not start from a local branch named main without comparing its SHA.
+PR #8 merged at `c76eb75a93d874d340387c4b723b05633a02102b`. Start new
+development from freshly fetched `origin/main` and record its actual SHA.
+Main can advance after the reconciliation merge. Do not start from a local
+branch named main without comparing its SHA. The reconciliation branch remains
+available for provenance. Repository promotion leaves production BLOCKED.
 
 ## Start and finish a milestone
 

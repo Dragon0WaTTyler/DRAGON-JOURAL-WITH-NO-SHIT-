@@ -120,3 +120,11 @@ publication require the commit-bound ledger and receipt gate, explicit owner
 authorization, review of every outgoing object and independent read-back.
 Never push a private integration lineage. Source synchronization conveys no
 production acceptance or cutover authority.
+
+The reviewed reconciliation merged in PR #8 at
+`c76eb75a93d874d340387c4b723b05633a02102b`. Start new development from
+freshly fetched `origin/main` and record the actual base SHA. Repository status
+is GITHUB_RECONCILIATION_COMPLETE; production remains BLOCKED. The current
+acceptance priorities are Native Provider Acceptance and Genuine Research
+Acceptance under their existing separate authorizations. Follow the canonical
+[phase status](docs/PRODUCTION-TO-EVOLUTION-STATUS.md).
