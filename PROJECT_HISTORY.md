@@ -795,3 +795,17 @@ P01 remains Dragon Daily Newspaper, associated with the existing public reposito
 
 **Original evidence:** DeepSeek archive `4d873c55a7f89654601d90b0204c65b0213861d0d2123fb74e17ccf009078a`, inner Takeout ZIP member index `1`, conversation/message locators `1/105/4` (2025-03-31), `1/106/6` (2025-03-31), and `1/109/0` (2025-03-30). The conversations discuss an offline RSS reader, full-text search, tags, notes, dark mode, and possible iPhone delivery. They establish historical discussion, not implementation. The confirmation is separate owner evidence dated 2026-12-29.
 
+
+
+## Local native provider qualification — 2026-12-30
+
+From fetched main `8f3cda8dfee8af4b10593b74cb20d09e724a57c7`, a fresh isolated
+worktree qualified non-generative authentication and provider-free native controls.
+Implementation `709b0c24ae885481114802533ebe167e339c20da` binds the actual
+Codex executable and mode into isolated identity and fixes a CP1252-dependent
+Arabic test helper; regressions include interruption cleanup. The Windows full
+suite passed 1,658 tests with 21 skips. Native generation was not invoked.
+Docker availability, fresh approved public browser qualification, supported tool
+control, exact model/cost and separate owner/provider authorizations remain open.
+See [the qualification record](docs/NATIVE-PROVIDER-QUALIFICATION.md). Production
+remains BLOCKED; no schedule, delivery, cutover or historical edition changed.

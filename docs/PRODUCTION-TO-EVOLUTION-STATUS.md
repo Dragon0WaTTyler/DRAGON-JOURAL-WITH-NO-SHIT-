@@ -47,6 +47,17 @@ Only genuine runtime-bound evidence can advance production acceptance. Follow
 [LOCAL-CUTOVER.md](LOCAL-CUTOVER.md); neither offline tests nor GitHub merging
 permits fabricated reviews, activation flags or retirement of the V4 fallback.
 
+## Local provider-free qualification · 2026-12-30
+
+The [native provider qualification](NATIVE-PROVIDER-QUALIFICATION.md) records
+non-generative CLI/auth checks, local native containment/browser controls and
+a repair binding isolated identity to the actual Codex executable and mode.
+The repaired Windows suite passed 1,658 tests with 21 skips. This advances
+provider-free verification only: genuine native provider acceptance remains
+partial, host-controlled tool suppression is unverified, and Docker/search,
+fresh authorized public browser qualification, model/cost and owner/provider
+authorizations remain prerequisites. Production stays BLOCKED.
+
 ## Historical update: Cloud development reconciliation, 2026-12-12
 
 This remains the canonical roadmap. The existing phase register is preserved.
