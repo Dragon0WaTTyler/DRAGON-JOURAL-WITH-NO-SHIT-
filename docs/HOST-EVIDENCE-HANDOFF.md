@@ -27,10 +27,12 @@ and later separately authorized acceptance.
 The owner's preferred candidate is `gpt-6.1-terra`, medium, Standard with
 existing ChatGPT authentication. [Official model guidance](https://learn.chatgpt.com/docs/models)
 requires CLI 0.159.0 or later; the observed 0.154.0 is below that minimum.
-The current stable 0.180.0 bundled catalog includes Terra and medium effort,
-but account availability on a compatible CLI is unverified. An upgrade is a
-separate environmental approval. `gpt-6-astra` is an evaluated alternative;
-neither it nor another model is silently substituted. Future comparisons need
+Subsequently, the separately approved isolated 0.180.0 complete bundle passed
+read-only compatibility checks, and the authenticated account catalog includes
+Terra with medium effort. Standard (`default`) configuration loaded without
+generation; serving and billing behavior are not accepted. The global 0.154.0
+installation remains unchanged. See the [current closure decision](NATIVE-PROVIDER-CLOSURE-DECISION.md).
+No alternative model is silently substituted. Future comparisons need
 the same evidence, fixed criteria and comparable measured usage.
 
 ## Existing acquisition bridge
@@ -61,6 +63,11 @@ create an authorization, reuse a historical receipt, or add another provider
 invocation.
 
 ## Explicitly unresolved boundaries
+
+The [shared accounting continuation](UNIFIED-ACQUISITION-ACCOUNTING.md) now
+instruments known host transports and blocks unqualified browser/HEAD routes in
+an opt-in scope. It is not a production-wide ledger qualification and does not
+relabel the sealed pilot package below. No live handoff is enabled.
 
 The package reports `SEALED_PILOT_FETCHES_ONLY` and
 `unified_production_acquisition: NOT_ESTABLISHED`. Search accounting is

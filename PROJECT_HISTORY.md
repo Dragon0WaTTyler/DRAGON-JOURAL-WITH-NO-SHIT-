@@ -9,6 +9,20 @@
 
 ## Reading this document
 
+### Native provider continuation — 2026-12-30
+
+**[VERIFIED NON-GENERATIVE / OFFLINE]** PR #10 is merged and independently
+read back. Subsequent approved Docker/SearXNG non-search readiness and isolated
+Codex 0.180.0 Terra/medium catalog compatibility advanced the operational
+frontier. The new [closure decision](docs/NATIVE-PROVIDER-CLOSURE-DECISION.md)
+retains `HOST_CONTROLLED_TOOL_SUPPRESSION_UNVERIFIED`: known flags and hooks do
+not establish an exhaustive native tool registry or dispatch-deny boundary.
+Offline shared host-acquisition reservations address reproduced transport
+bypasses; unqualified dynamic browser/HEAD routes fail closed in that scope.
+The sealed evidence handoff retains provenance through the one-shot wrapper,
+and full package helpers now bind isolated identity. Publication and genuine
+research qualification remain separate gates. **PRODUCTION_STATUS: BLOCKED.**
+
 - **[DESIGN]**: An explicitly recorded direction or proposal. Where the conversation describes a rule as locked, this denotes design intent, not proof of deployment.
 - **[REMOTE]**: Directly observed in the GitHub repository, a commit or a PR during this archival review. Implementation/status statements in repository documentation are reported as such, not independently executed by this archivist.
 - **[REPORTED]**: An observation or experiment described in an archived conversation or repository audit; the original local evidence was not inspected in this review.

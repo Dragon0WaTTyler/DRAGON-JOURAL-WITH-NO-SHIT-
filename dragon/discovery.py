@@ -153,7 +153,8 @@ def _fetch(
     _validate_source_url(url)
     started = time.monotonic()
     try:
-        response = transport(url, timeout_seconds, maximum_bytes)
+        from dragon.acquisition_accounting import fetch_transport
+        response = fetch_transport(transport, url, timeout_seconds, maximum_bytes)
     except DiscoveryError:
         raise
     except TimeoutError as exc:
@@ -859,7 +860,56 @@ def discover_rss(xml: bytes, *, provider_id: str, endpoint: str) -> list[dict]:
     return candidates
 
 
+def accounted_http(url: str, timeout_seconds: int, maximum_bytes: int, *, local_search=False) -> FetchResponse:
+    """Single-hop dispatches: redirects consume another reservation before I/O."""
+    from dragon.acquisition_accounting import AcquisitionLimit, transfer
+
+    class NoRedirect(HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+
+    @dataclass
+    class Hop:
+        body: bytes
+        status: int
+        content_type: str
+        location: str | None
+
+    current = url
+    redirects = 0
+    while True:
+        if not local_search:
+            _validate_source_url(current, resolve_dns=True)
+        def dispatch(cap):
+            request = Request(_encode_request_url(current), headers={"User-Agent": "DRAGON/5 bounded acquisition"})
+            try:
+                response = build_opener(NoRedirect()).open(request, timeout=timeout_seconds)
+            except HTTPError as exc:
+                response = exc
+            with response:
+                if response.geturl() != _encode_request_url(current):
+                    raise AcquisitionLimit("ACQUISITION_HIDDEN_REDIRECT")
+                declared = response.headers.get("Content-Length")
+                if declared is not None and (not declared.isdecimal() or int(declared) > cap):
+                    raise AcquisitionLimit("ACQUISITION_RESPONSE_LIMIT")
+                body = response.read(cap)
+                if ((declared is not None and len(body) != int(declared))
+                        or (declared is None and len(body) == cap)):
+                    raise AcquisitionLimit("ACQUISITION_TRANSFER_INCOMPLETE")
+                return Hop(body, int(response.status), response.headers.get_content_type(), response.headers.get("Location"))
+        hop = transfer(dispatch, maximum_bytes, destination=current)
+        if hop.status not in {301, 302, 303, 307, 308}:
+            return FetchResponse(current, hop.status, hop.content_type, hop.body, redirects)
+        if local_search or not hop.location or redirects >= 10:
+            raise AcquisitionLimit("ACQUISITION_REDIRECT_REJECTED")
+        current = urljoin(current, hop.location)
+        redirects += 1
+
+
 def default_transport(url: str, timeout_seconds: int, maximum_bytes: int) -> FetchResponse:
+    from dragon.acquisition_accounting import active_ledger
+    if active_ledger() is not None:
+        return accounted_http(url, timeout_seconds, maximum_bytes)
     _validate_source_url(url, resolve_dns=True)
     request = Request(_encode_request_url(url), headers={"User-Agent": "DRAGON/5 source-research (+local newsroom)"})
     opener = build_opener(_SafeRedirectHandler())
@@ -878,6 +928,9 @@ def default_transport(url: str, timeout_seconds: int, maximum_bytes: int) -> Fet
         if len(body) > maximum_bytes:
             raise DiscoveryError("SOURCE_RESPONSE_TOO_LARGE", f"response exceeds {maximum_bytes} bytes") from exc
         return FetchResponse(final_url, int(exc.code), exc.headers.get_content_type(), body)
+
+
+default_transport._accounts_acquisition = True
 
 
 def fetch_and_extract_html(

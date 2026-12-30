@@ -1,5 +1,11 @@
 # Minimal host-controlled provider mode — implementation stopped at capability boundary
 
+Current continuation: the [0.180.0 closure decision](NATIVE-PROVIDER-CLOSURE-DECISION.md)
+records route-by-route registration/dispatch evidence and the unresolved
+complete-registry/deny-policy interface. [Shared acquisition accounting](UNIFIED-ACQUISITION-ACCOUNTING.md)
+has offline transport coverage with unqualified browser routes blocked. These
+changes do not supersede the unavailable-mode guard or constitute live acceptance.
+
 Continuation: [offline host evidence preparation](HOST-EVIDENCE-HANDOFF.md)
 adds configurable native request choices and a guarded capsule-to-input bridge.
 It does not establish a closed profile or unified acquisition accounting; the

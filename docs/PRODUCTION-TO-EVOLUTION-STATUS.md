@@ -1,7 +1,9 @@
 # DRAGON production-to-evolution phase status
 
-Current status after PR [#8](https://github.com/Dragon0WaTTyler/DRAGON-JOURAL-WITH-NO-SHIT-/pull/8)
-merged: **GITHUB_RECONCILIATION_COMPLETE**. **PRODUCTION_STATUS: BLOCKED**.
+Current status after PR [#10](https://github.com/Dragon0WaTTyler/DRAGON-JOURAL-WITH-NO-SHIT-/pull/10)
+merged and independently verified: **GITHUB_RECONCILIATION_COMPLETE**.
+Authoritative main at this continuation is `4fb27be6a8e7c087f0d908abf27adf27043718cd`.
+**PRODUCTION_STATUS: BLOCKED**.
 The reconciliation merge is `c76eb75a93d874d340387c4b723b05633a02102b`.
 Future development starts from freshly fetched `origin/main`; record its
 actual SHA. [The reconciliation record](RECONCILIATION-2026-12-29.md) details
@@ -48,6 +50,28 @@ Only genuine runtime-bound evidence can advance production acceptance. Follow
 permits fabricated reviews, activation flags or retirement of the V4 fallback.
 
 ## Local provider-free qualification · 2026-12-30
+
+Subsequent owner-authorized checks established the existing Docker/SearXNG
+container's identity, exact loopback binding and non-search readiness. This is
+not a parsed-result search acceptance. The approved isolated complete Codex
+0.180.0 bundle passed non-generative compatibility checks; its authenticated
+catalog includes GPT-6.1 Terra with medium reasoning. Terra / medium / Standard
+is the isolated candidate, with production bindings unchanged. Complete
+host-controlled tool closure, remote usage accounting and genuine research
+acceptance remain unverified.
+
+The [closure decision and route matrix](NATIVE-PROVIDER-CLOSURE-DECISION.md)
+records the exact supported-control boundary. A new offline shared acquisition
+ledger closes known host transport bypasses and rejects unaccounted browser/HEAD
+routes in its opt-in scope. Full daily acquisition remains unqualified. The
+sealed handoff preserves provenance through the one-shot payload path offline.
+No generation, public browser probe, production scope or scheduler activation
+follows from these checks. Fresh qualification must bind the final clean source
+and every relevant package helper. Private evidence and operational details stay
+outside the public repository.
+
+The following paragraph records the earlier PR #10 qualification, before the
+Docker/SearXNG and Terra compatibility work:
 
 The [native provider qualification](NATIVE-PROVIDER-QUALIFICATION.md) records
 non-generative CLI/auth checks, local native containment/browser controls and

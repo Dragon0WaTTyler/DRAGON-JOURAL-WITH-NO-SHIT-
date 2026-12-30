@@ -22,6 +22,7 @@ from xml.etree import ElementTree
 import yaml
 
 from dragon.deep_research import advance_research_job
+from dragon.acquisition_accounting import active_ledger, fetch_transport
 from dragon.discovery import DiscoveryError, default_transport, discover_rss, fetch_and_extract_source
 from dragon.discovery import assess_source_url, normalize_source_metadata
 from dragon.evidence_validation import validate_exact_page
@@ -620,6 +621,11 @@ def _local_searxng_transport(url: str, timeout_seconds: int, maximum_bytes: int)
     parsed = urlsplit(url)
     if parsed.scheme != "http" or parsed.hostname != "127.0.0.1" or parsed.username or parsed.password:
         raise DiscoveryError("SEARCH_BACKEND_UNAVAILABLE", "local SearXNG endpoint policy rejected URL")
+    if active_ledger() is not None:
+        from dragon.discovery import accounted_http
+        from dragon.acquisition_accounting import route_kind
+        with route_kind("search"):
+            return accounted_http(url, timeout_seconds, maximum_bytes, local_search=True)
     request = Request(url, headers={"User-Agent": "DRAGON/5 private-search (+local newsroom)"})
     opener = build_opener(_RejectLocalSearchRedirect())
     with opener.open(request, timeout=timeout_seconds) as response:  # noqa: S310 - literal loopback host above
@@ -631,6 +637,9 @@ def _local_searxng_transport(url: str, timeout_seconds: int, maximum_bytes: int)
             raise DiscoveryError("SEARCH_BACKEND_UNAVAILABLE", "local SearXNG response exceeds bound")
         from dragon.discovery import FetchResponse
         return FetchResponse(final_url, int(response.status), response.headers.get_content_type(), body)
+
+
+_local_searxng_transport._accounts_acquisition = True
 
 
 def recovery_priority(need: dict | None) -> str:
@@ -3199,6 +3208,8 @@ def _action_source_transport(action: dict, adapter) -> tuple:
         response, reference, captures = guarded.fetch(url, seconds, limit)
         capsule.update(reference=reference, captures=captures)
         return response
+    from dragon.pilot_transport import PilotTransport
+    fetch._accounts_acquisition = type(guarded) is PilotTransport
     return fetch, capsule
 
 
@@ -3208,7 +3219,7 @@ def _configured_feed_results(action: dict, adapter) -> list[dict] | None:
         return None
     transport, capsule = _action_source_transport(action, adapter)
     timeout, maximum = capsule.get("limits", (min(action["timeout_seconds"], 10), 1_000_000))
-    response = transport(action["target"], timeout, maximum)
+    response = fetch_transport(transport, action["target"], timeout, maximum)
     return RssSearchAdapter(adapter_id=route["route_id"], endpoint_template=route["url"] + "?q={query}").feed_results(response, action)
 
 
@@ -3297,7 +3308,7 @@ class RssSearchAdapter:
             raise ResearchExecutorError("RESEARCH_ACTION_ADAPTER_UNAVAILABLE")
         endpoint = self.endpoint_template.replace("{query}", quote_plus(str(action.get("query") or "")))
         try:
-            response = self.transport(endpoint, self.timeout_seconds, self.maximum_bytes)
+            response = fetch_transport(self.transport, endpoint, self.timeout_seconds, self.maximum_bytes, kind="search")
             return self.feed_results(response, action)
         except (DiscoveryError, OSError, TimeoutError) as exc:
             return [{"result_type": "DEAD_END", "reason": getattr(exc, "code", type(exc).__name__), "diagnostic": "BACKEND_UNAVAILABLE", "discovery_channel": self.adapter_id, "backend_counts": {"raw_results": 0, "parsed_results": 0, "filtered_results": 0}}]
@@ -3485,7 +3496,7 @@ class SearxngSearchAdapter:
         if action.get("action_type") not in SEARCH_ACTIONS:
             raise ResearchExecutorError("RESEARCH_ACTION_ADAPTER_UNAVAILABLE")
         try:
-            response = self.transport(self._search_url(action), self.timeout_seconds, self.maximum_bytes)
+            response = fetch_transport(self.transport, self._search_url(action), self.timeout_seconds, self.maximum_bytes, kind="search")
             if not 200 <= response.status < 300:
                 return [{"result_type": "DEAD_END", "reason": f"SEARXNG_HTTP_{response.status}", "discovery_channel": self.adapter_id,
                          "backend_counts": {"raw_results": 0, "parsed_results": 0, "filtered_results": 0}}]
@@ -3691,7 +3702,7 @@ class GdeltDocSearchAdapter:
             raise ResearchExecutorError("RESEARCH_ACTION_ADAPTER_UNAVAILABLE")
         endpoint = self._search_url(action)
         try:
-            response = self.transport(endpoint, self.timeout_seconds, self.maximum_bytes)
+            response = fetch_transport(self.transport, endpoint, self.timeout_seconds, self.maximum_bytes, kind="search")
             if not 200 <= response.status < 300:
                 return [{"result_type": "DEAD_END", "reason": f"GDELT_HTTP_{response.status}", "discovery_channel": self.adapter_id}]
             payload = json.loads(response.body.decode("utf-8"))
@@ -3804,7 +3815,11 @@ def discovery_adapter_from_config(root, *, fallback_extractor=None, guarded_tran
         for adapter in adapters:
             adapter.guarded_transport = guarded_transport
             adapter.store = guarded_transport.store
-            adapter.transport = lambda url, timeout, maximum: guarded_transport.fetch(url, timeout, maximum)[0]
+            def guarded_fetch(url, timeout, maximum):
+                return guarded_transport.fetch(url, timeout, maximum)[0]
+            from dragon.pilot_transport import PilotTransport
+            guarded_fetch._accounts_acquisition = type(guarded_transport) is PilotTransport
+            adapter.transport = guarded_fetch
     if fallback_extractor is None and guarded_transport is None:
         from dragon.dynamic_browser import dynamic_extractor_from_config
         fallback_extractor = dynamic_extractor_from_config(root)

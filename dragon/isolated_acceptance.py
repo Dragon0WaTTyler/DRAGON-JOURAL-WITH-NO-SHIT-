@@ -119,9 +119,14 @@ def effective_configuration_hash(root, browser_runtime):
         except (OSError, RuntimeError) as exc:
             raise IsolatedAcceptanceError("ISOLATED_PROVIDER_INVALID", "Native Codex configuration unavailable") from exc
         _require(native_executable.is_file(), "ISOLATED_PROVIDER_INVALID", "Native Codex executable missing")
+        from dragon.native_runtime_identity import native_runtime_identity
+        try:
+            package = native_runtime_identity(native_executable)
+        except (OSError, ValueError) as exc:
+            raise IsolatedAcceptanceError("ISOLATED_PROVIDER_INVALID", "Native package identity unavailable") from exc
         native_codex = {"executable": str(native_executable),
                         "sha256": sha256_file(native_executable), "research_mode": mode,
-                        "model_configuration": model_configuration}
+                        "model_configuration": model_configuration, "package": package}
     inventory = {}
     for path in sorted((root / "config").rglob("*")):
         if path.is_file():

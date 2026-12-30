@@ -67,6 +67,19 @@ def test_literal_capsules_and_existing_accounting_are_preserved(captured):
     assert value == handoff.prepare("2099-01-02")
 
 
+def test_fresh_pilot_capture_is_charged_once_to_shared_ledger(captured, tmp_path):
+    from dragon.acquisition_accounting import AcquisitionLedger, acquisition_scope
+    book = AcquisitionLedger(tmp_path / "fresh-accounting.sqlite3", searches=1, fetches=1,
+        response_bytes=10_000, total_bytes=20_000)
+    with acquisition_scope(book):
+        run, handoff = captured()
+    snapshot = book.snapshot()
+    assert len(snapshot["transfers"]) == 1
+    assert snapshot["charged_body_bytes"] == run.ledger.entries()[0][4]
+    assert len(snapshot["destination_sha256"][1]) == 64
+    assert handoff.prepare("2099-01-02")["package"]["accounting"]["unified_production_acquisition"] == "NOT_ESTABLISHED"
+
+
 @pytest.mark.parametrize("artifact", ["body", "text.utf8", "response.json", "extraction.json"])
 def test_modified_capsule_is_rejected(captured, artifact):
     run, handoff = captured()
@@ -141,3 +154,38 @@ def test_handoff_cannot_be_combined_with_a_provider_seed():
 def test_preparation_does_not_enable_live_pipeline():
     with pytest.raises(ValueError, match="HOST_CONTROLLED_TOOL_SUPPRESSION_UNVERIFIED"):
         build_stage_definitions(object(), host_evidence_handoff=HostEvidenceHandoff(Path("fixture"), "0" * 64))
+
+
+def test_handoff_survives_native_payload_and_normal_one_shot_boundary(captured, tmp_path):
+    """Normal payload/capture path, with an offline delegate and no CLI launch."""
+    from dragon.acquisition_accounting import AcquisitionLedger, acquisition_scope
+    from dragon.provider_research_acceptance import OneShotProviderResearch
+    from dragon.providers import LocalCommandEditorialProvider, SECTION_HEADINGS
+    _, handoff = captured()
+    package = handoff.prepare("2099-01-02")
+    supplied = {"host_acquired_evidence": package}
+    seen = []
+    class OfflineDelegate:
+        mode = "OFFLINE_TEST_DOUBLE"
+        def research(self, edition_date, continuity):
+            payload = LocalCommandEditorialProvider(("never-executed",)).research_payload(edition_date, continuity)
+            seen.append(json.loads(json.dumps(payload)))
+            # An alleged verified source must still be clamped by the real wrapper.
+            packet = {"edition_date": edition_date, "sources": [{"id": "offline-source", "url": "https://hcp.ma/notice",
+                "verification_status": "VALIDATED_EVIDENCE"}], "sections": []}
+            (tmp_path / "provider/research.raw.json").write_text(json.dumps(packet), encoding="utf-8")
+            return packet
+    wrapper = OneShotProviderResearch(OfflineDelegate(), tmp_path / "provider", "OFFLINE-HANDOFF", "UTC")
+    book = AcquisitionLedger(tmp_path / "accounting.sqlite3", searches=1, fetches=1, response_bytes=20, total_bytes=20)
+    with acquisition_scope(book):
+        result = wrapper.research("2099-01-02", supplied)
+        with pytest.raises(ProviderError, match="exactly one"):
+            wrapper.research("2099-01-02", supplied)
+    forwarded = seen[0]["continuity"]["host_acquired_evidence"]
+    assert forwarded == package and len(seen) == 1
+    assert forwarded["package"]["documents"][0]["reference"] == package["package"]["documents"][0]["reference"]
+    assert forwarded["package"]["requirements"]["sections"] == [s for s, _ in SECTION_HEADINGS]
+    assert forwarded["package"]["requirements"]["mandatory_lanes"] == ["ACCOUNTABILITY", "SERVICE"]
+    assert forwarded["package"]["requirements"]["claim_support_primary_and_independent_origin"] == "PENDING_DRAGON_VERIFICATION"
+    assert result["sources"][0]["verification_status"] == "PROVIDER_REPORTED"
+    assert book.snapshot()["local_provider_invocations"] == 1

@@ -142,7 +142,11 @@ class OneShotProviderResearch:
         raw_path = self.artifact_dir / "research.raw.json"
         self.calls += 1
         try:
-            packet = self.delegate.research(edition_date, continuity)
+            from contextlib import nullcontext
+            from dragon.acquisition_accounting import active_ledger
+            ledger = active_ledger()
+            with ledger.provider_boundary() if ledger is not None else nullcontext():
+                packet = self.delegate.research(edition_date, continuity)
             if self.implementation_root is not None:
                 revalidate_active(self.implementation_root)
         except Exception as exc:
@@ -713,11 +717,17 @@ def _run_provider_research_acceptance(**kwargs: Any) -> tuple[Orchestrator, dict
             raise ResearchAcceptanceError("BLOCKED_PRE_PROVIDER", f"durable archive readiness: {exc}") from exc
     kwargs["root"] = root
     kwargs["run_id"] = run_id
+    from dragon.acquisition_accounting import write_active_accounting
+    accounting_directory = root / "daily-runs" / edition_date / "runs" / run_id
     if archive is not None:
-        kwargs["artifact_checkpoint"] = archive.snapshot
+        def checkpoint():
+            write_active_accounting(accounting_directory)
+            archive.snapshot()
+        kwargs["artifact_checkpoint"] = checkpoint
     # Allocate the fresh state identity before schema diagnostics create files
     # in its run directory. Construction cannot invoke any stage/provider.
     orchestrator = build_provider_research_acceptance_orchestrator(**kwargs)
+    write_active_accounting(accounting_directory)
     orchestrator.isolated_acceptance_evidence = isolated_evidence
     if isolated_evidence is not None:
         atomic_write_json(orchestrator.store.run_dir / "isolated-acceptance.json", isolated_evidence)
@@ -747,6 +757,7 @@ def _run_provider_research_acceptance(**kwargs: Any) -> tuple[Orchestrator, dict
             live_gates = audit_live_provider_gates(root, preflight_provider)
             live_gates["durable_archive"] = {"status": "PASS", "bundle": str(archive.bundle), "manifest_initialized": True}
     except Exception as exc:
+        write_active_accounting(accounting_directory)
         if archive is not None:
             atomic_write_json(archive.run_dir / "live-preflight.json", {"status": "BLOCKED_PRE_PROVIDER", "run_id": run_id,
                 "code": getattr(exc, "code", type(exc).__name__), "detail": redact_text(str(exc)), "provider_calls": 0})
@@ -758,6 +769,7 @@ def _run_provider_research_acceptance(**kwargs: Any) -> tuple[Orchestrator, dict
         archive.snapshot()
     try:
         state = orchestrator.run()
+        write_active_accounting(accounting_directory)
         report = write_provider_research_acceptance_report(orchestrator, state)
         if archive is not None:
             invocation_path = archive.run_dir / "provider-research/invocation.json"
@@ -777,6 +789,7 @@ def _run_provider_research_acceptance(**kwargs: Any) -> tuple[Orchestrator, dict
             orchestrator.acceptance_archive = archive.bundle
         return orchestrator, state, report
     except Exception:
+        write_active_accounting(accounting_directory)
         if archive is not None and archive.manifest["completion_state"] not in {"COMPLETE", "INCOMPLETE"}:
             archive.snapshot()
         raise

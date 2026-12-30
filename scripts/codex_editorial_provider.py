@@ -65,7 +65,8 @@ def _model_arguments(configuration: dict) -> list[str]:
 
 
 def _require_execution_capability() -> None:
-    if _research_mode() == "HOST_CONTROLLED":
+    from dragon.acquisition_accounting import active_ledger
+    if _research_mode() == "HOST_CONTROLLED" or active_ledger() is not None:
         # No verified tool-free runtime profile is available for this adapter.
         # Removing --search or changing a prompt is not tool suppression.
         raise RuntimeError("HOST_CONTROLLED_TOOL_SUPPRESSION_UNVERIFIED")

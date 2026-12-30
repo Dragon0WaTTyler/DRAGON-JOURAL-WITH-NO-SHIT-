@@ -138,12 +138,13 @@ class PilotTransport:
                     raise DiscoveryError("PILOT_SOURCE_BLOCKED", current)
                 request_id, allowance = self.ledger.reserve(current)
                 try:
+                    from dragon.acquisition_accounting import transfer
                     if self._dispatch is _single_hop:
-                        result = self._dispatch(current, timeout, min(maximum_bytes, allowance), self.ledger.check_window)
+                        result = transfer(lambda cap: self._dispatch(current, timeout, cap, self.ledger.check_window), min(maximum_bytes, allowance), destination=current)
                     else:
                         # Offline fixtures stand in for exactly one hop.
                         self.ledger.check_window()
-                        result = self._dispatch(current, timeout, min(maximum_bytes, allowance))
+                        result = transfer(lambda cap: self._dispatch(current, timeout, cap), min(maximum_bytes, allowance), destination=current)
                 except OSError as exc:
                     # A timeout/connection failure is terminal for this attempt,
                     # even when the stage or number of partial bytes is unknown.

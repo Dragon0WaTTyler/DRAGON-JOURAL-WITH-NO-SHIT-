@@ -10,8 +10,13 @@ all effective repository configuration, existing runtime fingerprint, browser
 executable hash, and the authoritative paused Codex automation file and hash.
 The resolved provider configuration and executable are included in the effective
 configuration hash. For the native Codex adapter this also binds the resolved
-inner CLI path, executable SHA-256 and research mode, using the adapter's existing
-resolution. A missing CLI fails preparation; changing the path, bytes or mode
+inner CLI path, executable SHA-256, research mode and explicit model/effort/tier,
+using the adapter's existing resolution. A recognized installed native package
+also binds its package metadata and every member, including helpers/resources.
+Missing declared members, unsafe package paths or links fail preparation;
+changing a helper invalidates qualification even with the same main executable.
+Standalone-only identity does not establish package-helper coverage.
+A missing CLI fails preparation; changing the path, bytes or mode
 invalidates qualification. This check invokes no CLI or model. Older manifests
 require fresh qualification. Both worktrees' scheduler switches must remain disabled.
 Configuration hashing includes
