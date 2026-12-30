@@ -636,3 +636,78 @@ def test_head_transport_and_budget_failure_reasons_remain_distinct(tmp_path, mon
     assert failed["reason"] == "TimeoutError"
     assert exhausted["reason"] == "AcquisitionLimit"
     assert len(http.calls) == len(book.snapshot()["transfers"]) == 1
+
+
+@pytest.mark.parametrize("destination", [
+    "https://www.hcp.ma/%64ownloads/", "https://www.hcp.ma/download%73/",
+    "https://policy.example.org/%64ownloads/", "https://policy.example.org/download%73/",
+])
+def test_unreserved_path_encoding_cannot_remove_head_policy(tmp_path, monkeypatch, destination):
+    source_map = coverage()
+    source_map["institution_routes"].extend(coverage("https://policy.example.org/downloads/",
+        request_policy_required=True, status="STALE")["institution_routes"])
+    book = ledger(tmp_path)
+    http = mock_http(monkeypatch, [{"status": 302, "Location": destination}, {}], book=book)
+    with acquisition_scope(book):
+        health = probe_source_routes(source_map, max_routes=1)
+    assert health[0]["status"] == "TRANSIENT_FAILURE"
+    assert health[0]["reason"] == "ACQUISITION_HEAD_POLICY_REQUIRED"
+    assert http.calls == [("HEAD", URL, 8)]
+    assert book.snapshot()["transfers"][0][1:] == ("fetch", 20, 0, "COMPLETE")
+    assert len(book.snapshot()["transfers"]) == 1
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+@pytest.mark.parametrize("path", ["/%64ownloads/", "/x/%2e%2E/downloads/", "/downloads//../"])
+def test_multihop_encoded_policy_destinations_are_denied(tmp_path, monkeypatch, status, path):
+    source_map = coverage()
+    source_map["institution_routes"].extend(coverage("https://policy.example.org/downloads/",
+        request_policy_required=True, status="UNKNOWN")["institution_routes"])
+    book = ledger(tmp_path)
+    http = mock_http(monkeypatch, [{"status": 302, "Location": "/middle"},
+        {"status": status, "Location": "https://policy.example.org" + path}, {}], book=book)
+    with acquisition_scope(book):
+        health = probe_source_routes(source_map, max_routes=1)
+    assert health[0]["status"] == "TRANSIENT_FAILURE"
+    assert health[0]["reason"] == "ACQUISITION_HEAD_POLICY_REQUIRED"
+    assert http.calls == [("HEAD", URL, 8), ("HEAD", "https://example.org/middle", 8)]
+    assert [row[1:] for row in book.snapshot()["transfers"]] == [("fetch", 20, 0, "COMPLETE")] * 2
+
+
+@pytest.mark.parametrize("path", ["/%GG", "/%FF", "/downloads%2F", "/%2564ownloads/", "/?q=%252F"])
+def test_unsupported_redirect_identity_never_dispatches(tmp_path, monkeypatch, path):
+    book = ledger(tmp_path)
+    http = mock_http(monkeypatch, [{"status": 302, "Location": "https://policy.example.org" + path}, {}], book=book)
+    with acquisition_scope(book):
+        health = probe_source_routes(coverage())
+    assert health[0]["status"] == "TRANSIENT_FAILURE"
+    assert health[0]["reason"] == "ACQUISITION_HEAD_POLICY_REQUIRED"
+    assert http.calls == [("HEAD", URL, 8)]
+    assert len(book.snapshot()["transfers"]) == 1
+
+
+def test_permitted_encoded_head_destination_keeps_wire_url_and_accounting(tmp_path, monkeypatch):
+    destination = "https://policy.example.org/%70ermitted/"
+    book = ledger(tmp_path)
+    http = mock_http(monkeypatch, [{"status": 307, "Location": destination}, {}], book=book)
+    with acquisition_scope(book):
+        health = probe_source_routes(coverage())
+    assert health[0]["status"] == "VERIFIED_WORKING"
+    assert http.calls == [("HEAD", URL, 8), ("HEAD", destination, 8)]
+    assert [row[1:] for row in book.snapshot()["transfers"]] == [("fetch", 20, 0, "COMPLETE")] * 2
+
+
+def test_policy_identity_correction_does_not_change_get_or_global_normalization(tmp_path, monkeypatch):
+    from dragon.source_intelligence import normalize_url
+    monkeypatch.setattr("dragon.source_request_policy._policy_url_identity",
+                        lambda *args: pytest.fail("policy identity applied to GET"))
+    destination = "https://policy.example.org/downloads%2F"
+    assert normalize_url(destination) == destination
+    book = ledger(tmp_path)
+    http = mock_http(monkeypatch, [{"status": 302, "Location": destination},
+        {"body": b"ok", "Content-Length": "2"}], book=book)
+    with acquisition_scope(book):
+        response = accounted_http(URL, 3, 20)
+    assert response.url == destination and response.body == b"ok"
+    assert http.calls == [("GET", URL, 3), ("GET", destination, 3)]
+    assert book.snapshot()["charged_body_bytes"] == 2

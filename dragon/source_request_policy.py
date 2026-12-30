@@ -8,10 +8,73 @@ from __future__ import annotations
 from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlsplit
+import re
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 from dragon.pilot_request_ledger import PilotRequestError, validate_destination
 from dragon.publication_navigation import exact_public_url, publication_link_candidates
+
+
+_UNRESERVED = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+
+
+def _policy_url_identity(url: str) -> str:
+    """Restriction identity only; never rewrite a request or authorize access.
+
+    RFC 3986 sections 6.2.2/6.2.3: case, unreserved escapes, default HTTPS port;
+    section 5.2.4: dot segments after unreserved decoding. Retain the repository's
+    query/tracking and repeated-slash semantics. Unsupported syntax fails closed.
+    """
+    from dragon.discovery import _encode_request_url
+    from dragon.source_intelligence import normalize_url
+
+    try:
+        if not exact_public_url(url):
+            raise ValueError("invalid public URL")
+        parts = urlsplit(url)
+        host = parts.hostname.encode("idna").decode("ascii").lower()
+        # A single terminal DNS root dot denotes the same host. Percent-encoded
+        # authorities, empty labels and IPv6 are unsupported by this HEAD encoder.
+        host = host.removesuffix(".")
+        if (parts.netloc.endswith(":") or len(host) > 253 or
+                any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                    for label in host.split("."))):
+            raise ValueError("unsupported authority")
+        if host.encode("ascii").decode("idna").encode("idna").decode("ascii") != host:
+            raise ValueError("authority does not round-trip through the request encoder's IDNA profile")
+        encoded = urlsplit(_encode_request_url(urlunsplit(("https", host, parts.path, parts.query, ""))))
+
+        def percent_identity(component: str, *, path: bool) -> str:
+            unquote(component, errors="strict")  # reject malformed UTF-8, never replace it
+            def replace(match):
+                char = chr(int(match[0][1:], 16))
+                if char in _UNRESERVED:
+                    return char
+                # Encoded path delimiters and nested escapes are ambiguous to
+                # downstream parsers. Query delimiters remain encoded value data.
+                if ord(char) < 128 and (path or char == "%"):
+                    raise ValueError("unsupported escaped delimiter")
+                return match[0].upper()
+            return re.sub(r"%[0-9a-fA-F]{2}", replace, component)
+
+        path = percent_identity(encoded.path, path=True)
+        segments = []
+        values = path.split("/")
+        for index, segment in enumerate(values):
+            if segment == "..":
+                if len(segments) > 1:
+                    segments.pop()
+            elif segment != ".":
+                segments.append(segment)
+            if segment in {".", ".."} and index == len(values) - 1:
+                segments.append("")
+        # Preserve empty segments until after dot removal, then apply the existing
+        # source identity rules. Collapsing slashes first changes /a//../ semantics.
+        path = "/".join(segments) or "/"
+        query = percent_identity(encoded.query, path=False)
+        return normalize_url(urlunsplit(("https", host, path, query, "")))
+    except (ValueError, UnicodeError, TypeError) as exc:
+        raise PilotRequestError("REQUEST_POLICY_URL_IDENTITY_INVALID") from exc
 
 
 def validate_head_destination(url: str, *, coverage: dict | None = None) -> None:
@@ -21,19 +84,17 @@ def validate_head_destination(url: str, *, coverage: dict | None = None) -> None
     Canonical identities only resolve restrictions; they never authorize a URL.
     The existing pilot/source policy interfaces authorize GET only.
     """
-    from dragon.discovery import _encode_request_url
     from dragon.providers import SECTION_HEADINGS
     from dragon.source_coverage import load_source_coverage
-    from dragon.source_intelligence import normalize_url
 
     registry = load_source_coverage(
         Path(__file__).resolve().parents[1] / "config/source-coverage.yaml",
         {section_id for section_id, _ in SECTION_HEADINGS})
     routes = [*registry.get("institution_routes", []),
               *(coverage or {}).get("institution_routes", [])]
-    identity = normalize_url(_encode_request_url(url))
+    identity = _policy_url_identity(url)
     if any(route.get("request_policy_required") and
-           normalize_url(_encode_request_url(route["route_url"])) == identity
+           _policy_url_identity(route["route_url"]) == identity
            for route in routes):
         # This rejects HEAD before reservation: accounting is not authorization.
         validate_destination(url, method="HEAD")

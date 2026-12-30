@@ -143,12 +143,36 @@ were outside that selected subset. The correction checks each scoped HEAD
 destination before its reservation/open, including direct calls and every hop.
 It resolves policy from the full, validated committed source registry plus any
 additional caller restrictions, independently of route selection or health.
-Matching reuses request URL encoding and `source_intelligence.normalize_url`;
-these identities resolve restrictions and never grant authorization. The existing
+Matching uses a policy-only identity step around request URL encoding and
+`source_intelligence.normalize_url`; these identities resolve restrictions and
+never grant authorization. The existing
 GET-only policy validator rejects required-policy HEAD destinations. Registry
 load/validation failures also fail closed. A denied destination records
 `TRANSIENT_FAILURE` with reason `ACQUISITION_HEAD_POLICY_REQUIRED`; preceding
 allowed hops remain accounted and the denied hop consumes no reservation.
+
+The first destination lookup missed percent-encoded unreserved path characters.
+Policy identity now applies RFC 3986 case/percent/default-port normalization
+(sections 6.2.2 and 6.2.3) and dot-segment removal (section 5.2.4) after decoding
+unreserved characters. All ASCII letters, digits, `-._~` have one identity whether
+literal or escaped; remaining supported UTF-8 escapes have uppercase hex digits.
+Scheme/host case, default HTTPS port, empty path, fragments and a single DNS root
+dot cannot hide a restriction. Host encoding retains the existing IDNA profile
+and requires a round trip. Dot segments are removed before the repository's
+repeated-slash normalization. Query sorting, blank values and tracking-key removal
+retain existing source-policy matching semantics; meaningful path case, trailing
+slash, host and query data remain distinct. These query/slash rules are repository
+restriction semantics, not a claim of generic RFC equivalence for every server.
+
+Malformed escapes/UTF-8, controls, unsupported authorities/IDNA, IPv6 (unsupported
+by the existing HEAD request encoder), escaped ASCII path delimiters/whitespace
+and nested percent escapes fail conservatively before reservation/open. Encoded
+query delimiters remain value data; they never become query separators. The full
+registry and destination use the same identity function; an unsupported registry
+restriction also fails closed. Identity errors use the existing policy-denial
+telemetry. Wire URLs, the global source normalizer, exact GET authorization,
+ledger, budgets and production configuration are unchanged. This does not infer
+server-specific aliases, Unicode path equivalence or new HEAD authorization.
 No source policy, request window, evidence or publication gate is relaxed.
 Per-route dispatch failures retain existing failure telemetry; interrupts
 propagate. A successful health result never grants accepted evidence,
