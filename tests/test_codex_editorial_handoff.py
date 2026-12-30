@@ -23,7 +23,7 @@ def submit(directory, operation, payload, response):
     with pytest.raises(ValueError, match='EDITORIAL_HANDOFF_REQUIRED') as caught:
         exchange(directory, operation, payload)
     request_path = Path(str(caught.value).split(': ', 1)[1])
-    prepared = json.loads(request_path.read_text())
+    prepared = json.loads(request_path.read_text(encoding='utf-8'))
     # Populate only nullable/irrelevant fields demanded by the existing strict schema.
     def fill(value, schema):
         if value is None:
@@ -56,6 +56,16 @@ def test_handoff_rejects_stale_response_and_changed_request(tmp_path):
     request.write_text('{}')
     with pytest.raises(ValueError, match='HANDOFF_REQUEST_CHANGED'):
         exchange(tmp_path, 'research', payload)
+
+
+def test_arabic_handoff_with_cp1252_default(tmp_path, monkeypatch):
+    read_text = Path.read_text
+
+    def windows_default(path, encoding=None, errors=None, **kwargs):
+        return read_text(path, encoding=encoding or 'cp1252', errors=errors, **kwargs)
+
+    monkeypatch.setattr(Path, 'read_text', windows_default)
+    assert len(run_fixture(tmp_path)['stages']) == 16
 
 
 def test_handoff_healthcheck_cannot_qualify_unattended(tmp_path):

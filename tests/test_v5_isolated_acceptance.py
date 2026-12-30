@@ -64,6 +64,11 @@ def isolated(tmp_path, monkeypatch):
     root = tmp_path / "acceptance worktree"
     git(primary, "worktree", "add", "-b", "codex/isolated-fixture", str(root), "HEAD")
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    # Hash-only fixture, never executable or a native-provider qualification.
+    native_cli = tmp_path / "offline-codex.exe"
+    native_cli.write_bytes(b"offline native CLI identity fixture; never executed")
+    monkeypatch.setenv("DRAGON_CODEX_BINARY", str(native_cli))
+    monkeypatch.delenv("DRAGON_CODEX_RESEARCH_MODE", raising=False)
     monkeypatch.delenv("DRAGON_ACCEPTANCE_ARCHIVE_ROOT", raising=False)
     automation = tmp_path / "codex/automations/dragon-v5-daily-newspaper/automation.toml"
     automation.parent.mkdir(parents=True)
@@ -441,3 +446,24 @@ def test_model_environment_change_invalidates_isolated_identity(isolated, monkey
     with pytest.raises(IsolatedAcceptanceError) as caught:
         validate_manifest(root, manifest)
     assert caught.value.code == "ISOLATED_CONFIGURATION_MISMATCH"
+
+
+@pytest.mark.parametrize("change", ["path", "bytes", "missing", "mode"])
+def test_native_codex_change_invalidates_isolated_identity(isolated, monkeypatch, tmp_path, change):
+    import os
+    root, manifest, _, _ = isolated
+    native_cli = Path(os.environ["DRAGON_CODEX_BINARY"])
+    if change == "path":
+        replacement = tmp_path / "different-offline-codex.exe"
+        replacement.write_bytes(native_cli.read_bytes())
+        monkeypatch.setenv("DRAGON_CODEX_BINARY", str(replacement))
+    elif change == "bytes":
+        native_cli.write_bytes(b"changed offline fixture; never executed")
+    elif change == "missing":
+        native_cli.unlink()
+    else:
+        monkeypatch.setenv("DRAGON_CODEX_RESEARCH_MODE", "HOST_CONTROLLED")
+    with pytest.raises(IsolatedAcceptanceError) as caught:
+        validate_manifest(root, manifest)
+    assert caught.value.code == ("ISOLATED_PROVIDER_INVALID" if change == "missing"
+                                else "ISOLATED_CONFIGURATION_MISMATCH")

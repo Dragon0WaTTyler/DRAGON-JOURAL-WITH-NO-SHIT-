@@ -15,7 +15,7 @@ from dragon.archive import ArchiveError, LocalAcceptanceArchive, verify_acceptan
 from dragon.browser_windows import process_alive
 from dragon.provider_process import (
     CLEANUP_SECONDS, DEADLINE_ENV, OPERATION_TIMEOUT_ENV, OUTER_SAFETY_SECONDS,
-    ProviderProcessTimeout, WORK_DIRECTORY_ENV, _WindowsTree, run_provider_process,
+    ProviderProcessFailure, ProviderProcessTimeout, WORK_DIRECTORY_ENV, _WindowsTree, run_provider_process,
 )
 from dragon.provider_research_acceptance import OneShotProviderResearch
 from dragon.providers import LocalCommandEditorialProvider, ProviderError
@@ -120,6 +120,28 @@ def test_direct_tree_timeout_and_inherited_handles(fixture_cli):
     for name, marker in (("stdout", "STDOUT_BEFORE_TIMEOUT"), ("stderr", "STDERR_BEFORE_TIMEOUT")):
         assert marker in Path(metadata[f"{name}_path"]).read_text()
         assert metadata[f"{name}_bytes"] > 0
+
+
+def test_interruption_cleans_owned_process_tree(fixture_cli, monkeypatch):
+    _binary, processes, capture = fixture_cli
+    sleep = time.sleep
+    interrupted = []
+
+    def interrupt_after_descendants_start(seconds):
+        if not interrupted and len(_pids(processes)) >= 3:
+            interrupted.append(True)
+            raise KeyboardInterrupt("offline interruption fixture")
+        sleep(seconds)
+
+    monkeypatch.setattr("dragon.provider_process.time.sleep", interrupt_after_descendants_start)
+    with pytest.raises(ProviderProcessFailure) as caught:
+        run_provider_process([sys.executable, str(STUB)], timeout=2,
+                             diagnostic_directory=capture, diagnostic_prefix="interrupted")
+    assert interrupted and isinstance(caught.value.__cause__, KeyboardInterrupt)
+    assert caught.value.diagnostics["status"] == "FAILED"
+    assert caught.value.diagnostics["tree_terminated"] and caught.value.diagnostics["drain_complete"]
+    assert not (capture / "research.raw.json").exists()
+    _assert_dead(processes)
 
 
 def test_diagnostic_streams_are_durable_before_process_exit(fixture_cli):
