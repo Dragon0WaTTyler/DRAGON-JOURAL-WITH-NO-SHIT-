@@ -253,7 +253,8 @@ def probe_source_routes(
             raise AcquisitionLimit("ACQUISITION_HEAD_PROBE_UNQUALIFIED")
         from dragon.discovery import accounted_http
         def transport(url: str, timeout: int):
-            response = accounted_http(url, timeout, ledger.limits["response_bytes"], method="HEAD")
+            response = accounted_http(url, timeout, ledger.limits["response_bytes"],
+                                      method="HEAD", source_registry=normalized)
             return response.status, response.url
     elif transport is None:
         def transport(url: str, timeout: int):
@@ -275,6 +276,8 @@ def probe_source_routes(
             reason = None if ok else f"HTTP_{status_code}"
         except Exception as exc:  # telemetry must classify failures, not abort the run
             status, reason, status_code, final_url = "TRANSIENT_FAILURE", type(exc).__name__, None, url
+            if isinstance(exc, AcquisitionLimit) and exc.code == "ACQUISITION_HEAD_POLICY_REQUIRED":
+                reason = exc.code
         results.append({
             "route_id": route["route_id"], "source_id": route["source_id"],
             "url": url, "status": status, "http_status": status_code,

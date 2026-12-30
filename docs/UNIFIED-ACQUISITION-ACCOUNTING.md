@@ -138,6 +138,17 @@ it claims an accounting marker. If any selected route has
 `request_policy_required`, the whole probe call remains blocked with
 `ACQUISITION_HEAD_PROBE_UNQUALIFIED` before any dispatch. The existing exact
 source request policy authorizes GET only and cannot silently authorize HEAD.
+The initial HEAD qualification missed restricted redirect destinations when they
+were outside that selected subset. The correction checks each scoped HEAD
+destination before its reservation/open, including direct calls and every hop.
+It resolves policy from the full, validated committed source registry plus any
+additional caller restrictions, independently of route selection or health.
+Matching reuses request URL encoding and `source_intelligence.normalize_url`;
+these identities resolve restrictions and never grant authorization. The existing
+GET-only policy validator rejects required-policy HEAD destinations. Registry
+load/validation failures also fail closed. A denied destination records
+`TRANSIENT_FAILURE` with reason `ACQUISITION_HEAD_POLICY_REQUIRED`; preceding
+allowed hops remain accounted and the denied hop consumes no reservation.
 No source policy, request window, evidence or publication gate is relaxed.
 Per-route dispatch failures retain existing failure telemetry; interrupts
 propagate. A successful health result never grants accepted evidence,

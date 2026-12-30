@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from email.message import Message
+from pathlib import Path
 import hashlib
 import http.client
 import io
@@ -12,6 +13,7 @@ from urllib.error import HTTPError
 from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_opener
 
 import pytest
+import yaml
 
 from dragon.acquisition_accounting import AcquisitionLedger, AcquisitionLimit, acquisition_scope, route_kind
 from dragon.discovery import accounted_http
@@ -487,3 +489,150 @@ def test_head_is_fetch_even_inside_search_route_context(tmp_path, monkeypatch):
         assert probe_source_routes(coverage())[0]["status"] == "TRANSIENT_FAILURE"
     assert len(http.calls) == 1
     assert book.snapshot()["transfers"][0][1] == "fetch"
+
+
+def restricted_registry_routes():
+    registry = yaml.safe_load((Path(__file__).resolve().parents[1] /
+                               "config/source-coverage.yaml").read_text(encoding="utf-8"))
+    return [route for route in registry["institution_routes"] if route.get("request_policy_required")]
+
+
+@pytest.mark.parametrize("status", ["VERIFIED_WORKING", "VERIFIED_DISCOVERY_ONLY",
+    "TRANSIENT_FAILURE", "STALE", "CURRENTLY_UNUSABLE", "UNKNOWN"])
+def test_restricted_head_redirect_outside_selection_is_denied(tmp_path, monkeypatch, status):
+    restricted = next(route for route in restricted_registry_routes() if route["route_id"] == "hcp-downloads")
+    restricted["status"] = status
+    source_map = coverage()
+    source_map["institution_routes"].append(restricted)
+    book = ledger(tmp_path)
+    http = mock_http(monkeypatch, [{"status": 302, "Location": restricted["route_url"]}, {}], book=book)
+    with acquisition_scope(book):
+        health = probe_source_routes(source_map, max_routes=1)
+    assert health[0]["status"] == "TRANSIENT_FAILURE"
+    assert health[0]["reason"] == "ACQUISITION_HEAD_POLICY_REQUIRED"
+    assert http.calls == [("HEAD", URL, 8)]
+    assert book.snapshot()["transfers"][0][1:] == ("fetch", 20, 0, "COMPLETE")
+    assert len(book.snapshot()["transfers"]) == 1
+
+
+@pytest.mark.parametrize("restricted", restricted_registry_routes(), ids=lambda r: r["route_id"])
+def test_authoritative_head_policy_cannot_be_removed_by_caller(tmp_path, monkeypatch, restricted):
+    book = ledger(tmp_path)
+    http = mock_http(monkeypatch, [{"status": 307, "Location": restricted["route_url"]}, {}], book=book)
+    # The caller's inventory contains no restricted route at all.
+    with acquisition_scope(book):
+        health = probe_source_routes(coverage(), max_routes=1)
+    assert health[0]["reason"] == "ACQUISITION_HEAD_POLICY_REQUIRED"
+    assert health[0]["status"] != "VERIFIED_WORKING"
+    assert http.calls == [("HEAD", URL, 8)]
+
+
+@pytest.mark.parametrize("destination", [
+    "https://WWW.HCP.MA/downloads/", "https://www.hcp.ma:443/downloads/",
+    "https://www.hcp.ma//downloads/", "https://www.hcp.ma/downloads/#section",
+    "https://www.hcp.ma/downloads/?utm_source=fixture&fbclid=fixture",
+    "https://WWW.HCP.MA:443//downloads/?utm_source=fixture#section",
+])
+def test_canonical_head_policy_matching_rejects_equivalent_urls(tmp_path, monkeypatch, destination):
+    book = ledger(tmp_path)
+    http = mock_http(monkeypatch, [{"status": 303, "Location": destination}, {}], book=book)
+    with acquisition_scope(book):
+        health = probe_source_routes(coverage())
+    assert health[0]["reason"] == "ACQUISITION_HEAD_POLICY_REQUIRED"
+    assert health[0]["status"] != "VERIFIED_WORKING"
+    assert http.calls == [("HEAD", URL, 8)]
+
+
+def test_head_policy_includes_unselected_additional_registry_routes(tmp_path, monkeypatch):
+    destination = "https://policy.example.org/بلاغات/?b=2&a=1"
+    source_map = coverage()
+    source_map["institution_routes"].extend(coverage(destination,
+        request_policy_required=True, status="STALE")["institution_routes"])
+    book = ledger(tmp_path)
+    http = mock_http(monkeypatch, [{"status": 308,
+        "Location": "https://POLICY.example.org:443/%D8%A8%D9%84%D8%A7%D8%BA%D8%A7%D8%AA/?a=1&b=2#section"}, {}], book=book)
+    with acquisition_scope(book):
+        health = probe_source_routes(source_map, max_routes=1)
+    assert health[0]["reason"] == "ACQUISITION_HEAD_POLICY_REQUIRED"
+    assert http.calls == [("HEAD", URL, 8)]
+
+
+def test_multihop_head_checks_policy_before_each_destination(tmp_path, monkeypatch):
+    destination = restricted_registry_routes()[0]["route_url"]
+    book = ledger(tmp_path)
+    http = mock_http(monkeypatch, [{"status": 302, "Location": "/ordinary"},
+        {"status": 308, "Location": destination}, {}], book=book)
+    with acquisition_scope(book):
+        health = probe_source_routes(coverage())
+    assert health[0]["reason"] == "ACQUISITION_HEAD_POLICY_REQUIRED"
+    assert health[0]["status"] == "TRANSIENT_FAILURE"
+    assert http.calls == [("HEAD", URL, 8), ("HEAD", "https://example.org/ordinary", 8)]
+    assert [row[-1] for row in book.snapshot()["transfers"]] == ["COMPLETE", "COMPLETE"]
+
+
+def test_head_policy_denial_is_distinct_even_when_fetch_budget_is_exhausted(tmp_path, monkeypatch):
+    book = ledger(tmp_path, fetches=1)
+    http = mock_http(monkeypatch, [{"status": 302,
+        "Location": restricted_registry_routes()[0]["route_url"]}, {}], book=book)
+    with acquisition_scope(book):
+        health = probe_source_routes(coverage())
+    assert health[0]["reason"] == "ACQUISITION_HEAD_POLICY_REQUIRED"
+    assert len(http.calls) == len(book.snapshot()["transfers"]) == 1
+
+
+def test_direct_head_cannot_omit_authoritative_policy_marker(tmp_path, monkeypatch):
+    book = ledger(tmp_path)
+    http = mock_http(monkeypatch, [{}], book=book)
+    with acquisition_scope(book):
+        health = probe_source_routes(coverage(restricted_registry_routes()[0]["route_url"]))
+    assert health[0]["reason"] == "ACQUISITION_HEAD_POLICY_REQUIRED"
+    assert health[0]["status"] != "VERIFIED_WORKING"
+    assert not http.calls and not book.snapshot()["transfers"]
+
+
+def test_get_hops_keep_existing_accounting_behavior(tmp_path, monkeypatch):
+    monkeypatch.setattr("dragon.source_request_policy.validate_head_destination",
+                        lambda *args, **kwargs: pytest.fail("HEAD policy applied to GET"))
+    book = ledger(tmp_path)
+    destination = restricted_registry_routes()[0]["route_url"]
+    http = mock_http(monkeypatch, [{"status": 302, "Location": destination,
+        "body": b"a", "Content-Length": "1"}, {"body": b"ok", "Content-Length": "2"}], book=book)
+    with acquisition_scope(book):
+        response = accounted_http(URL, 3, 20)
+    assert response.body == b"ok" and response.url == destination
+    assert http.calls == [("GET", URL, 3), ("GET", destination, 3)]
+    assert book.snapshot()["charged_body_bytes"] == 3
+
+
+def test_direct_accounted_head_checks_policy_without_probe_wrapper(tmp_path, monkeypatch):
+    book = ledger(tmp_path)
+    http = mock_http(monkeypatch, [{}], book=book)
+    with acquisition_scope(book), pytest.raises(AcquisitionLimit, match="HEAD_POLICY_REQUIRED"):
+        accounted_http(restricted_registry_routes()[0]["route_url"], 3, 20, method="HEAD")
+    assert not http.calls and not book.snapshot()["transfers"]
+
+
+def test_head_registry_failure_is_closed_before_dispatch(tmp_path, monkeypatch):
+    from dragon.source_coverage import SourceCoverageError
+    book = ledger(tmp_path)
+    http = mock_http(monkeypatch, [{}], book=book)
+    def unavailable(*args, **kwargs):
+        raise SourceCoverageError("SOURCE_COVERAGE_ROOT_INVALID")
+    monkeypatch.setattr("dragon.source_coverage.load_source_coverage", unavailable)
+    with acquisition_scope(book):
+        health = probe_source_routes(coverage())
+    assert health[0]["status"] == "TRANSIENT_FAILURE"
+    assert health[0]["reason"] == "SourceCoverageError"
+    assert not http.calls and not book.snapshot()["transfers"]
+
+
+def test_head_transport_and_budget_failure_reasons_remain_distinct(tmp_path, monkeypatch):
+    book = ledger(tmp_path, fetches=1)
+    http = mock_http(monkeypatch, [TimeoutError("offline fixture")], book=book)
+    with acquisition_scope(book):
+        failed = probe_source_routes(coverage())[0]
+        exhausted = probe_source_routes(coverage())[0]
+    assert failed["status"] == exhausted["status"] == "TRANSIENT_FAILURE"
+    assert failed["reason"] == "TimeoutError"
+    assert exhausted["reason"] == "AcquisitionLimit"
+    assert len(http.calls) == len(book.snapshot()["transfers"]) == 1

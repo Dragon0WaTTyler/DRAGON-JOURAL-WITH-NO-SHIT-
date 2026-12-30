@@ -7,10 +7,36 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import datetime
+from pathlib import Path
 from urllib.parse import urlsplit
 
-from dragon.pilot_request_ledger import PilotRequestError
+from dragon.pilot_request_ledger import PilotRequestError, validate_destination
 from dragon.publication_navigation import exact_public_url, publication_link_candidates
+
+
+def validate_head_destination(url: str, *, coverage: dict | None = None) -> None:
+    """Resolve restrictions from the full registry, never health/selection hints.
+
+    Additional caller routes may narrow access but cannot remove committed policy.
+    Canonical identities only resolve restrictions; they never authorize a URL.
+    The existing pilot/source policy interfaces authorize GET only.
+    """
+    from dragon.discovery import _encode_request_url
+    from dragon.providers import SECTION_HEADINGS
+    from dragon.source_coverage import load_source_coverage
+    from dragon.source_intelligence import normalize_url
+
+    registry = load_source_coverage(
+        Path(__file__).resolve().parents[1] / "config/source-coverage.yaml",
+        {section_id for section_id, _ in SECTION_HEADINGS})
+    routes = [*registry.get("institution_routes", []),
+              *(coverage or {}).get("institution_routes", [])]
+    identity = normalize_url(_encode_request_url(url))
+    if any(route.get("request_policy_required") and
+           normalize_url(_encode_request_url(route["route_url"])) == identity
+           for route in routes):
+        # This rejects HEAD before reservation: accounting is not authorization.
+        validate_destination(url, method="HEAD")
 
 
 class SourceRequestPolicy:

@@ -861,9 +861,9 @@ def discover_rss(xml: bytes, *, provider_id: str, endpoint: str) -> list[dict]:
 
 
 def accounted_http(url: str, timeout_seconds: int, maximum_bytes: int, *, local_search=False,
-                   method="GET") -> FetchResponse:
+                   method="GET", source_registry=None) -> FetchResponse:
     """Single-hop dispatches: redirects consume another reservation before I/O."""
-    from dragon.acquisition_accounting import AcquisitionLimit, transfer
+    from dragon.acquisition_accounting import AcquisitionLimit, active_ledger, transfer
 
     if method not in {"GET", "HEAD"} or method == "HEAD" and local_search:
         raise AcquisitionLimit("ACQUISITION_METHOD_UNQUALIFIED")
@@ -886,6 +886,13 @@ def accounted_http(url: str, timeout_seconds: int, maximum_bytes: int, *, local_
         if not local_search:
             _validate_source_url(current, resolve_dns=True)
         if method == "HEAD":
+            if active_ledger() is not None:
+                from dragon.pilot_request_ledger import PilotRequestError
+                from dragon.source_request_policy import validate_head_destination
+                try:
+                    validate_head_destination(current, coverage=source_registry)
+                except PilotRequestError as exc:
+                    raise AcquisitionLimit("ACQUISITION_HEAD_POLICY_REQUIRED") from exc
             # Encoding removes fragments, so fragment-only loops cannot dispatch.
             identity = _encode_request_url(current)
             if identity in visited:
