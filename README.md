@@ -34,6 +34,12 @@ was merged to main as `c76eb75a93d874d340387c4b723b05633a02102b`. This is
 the reconciliation baseline. Start new development from freshly fetched
 `origin/main` and record its actual SHA, which can advance beyond this merge.
 
+Current source milestone verified on 2026-12-31: PRs #13, #14 and #15 are merged;
+fetched main is `fc2a046276d76ff88fb47c4139c976a63f11fd9b`, tree
+`963d2f7e132d060a41ddd64e43e8509e5a34adb4`. Post-merge CI 52882094385 passed.
+PR #14 published synthetic benchmark inputs, not private references or human
+reference approval. PR #15 preserved the unqualified browser-accounting block.
+
 The merged source integrates research, Windows runtime, Cloud publishing,
 Cover Director and editorial handoff. The final review resolved Poppler
 readiness, POSIX cleanup and Atom URL handling. The final Windows offline suite
@@ -45,12 +51,16 @@ unidentified. See [the reconciliation record](docs/RECONCILIATION-2026-12-29.md)
 for scope and [the synchronization workflow](docs/REPOSITORY-SYNC.md) for
 publication and read-back.
 
-**Next priorities are Native Provider Acceptance and Genuine Research
-Acceptance.** Both require the existing separate owner and provider
-authorizations, a qualified isolated environment, bounded execution and
-truthful evidence. Research acceptance must demonstrate mandatory-lane
-acquisition and independent corroboration under the existing budgets and
-gates. See [isolated research acceptance](docs/ISOLATED-ACCEPTANCE.md) and
+**Genuine Research Acceptance remains blocked by specific integration gaps.**
+The [23-section assessment](docs/MINIMUM-GENUINE-RESEARCH-ACCEPTANCE.md) traces
+the existing command, distinguishes source availability from qualification and
+ranks the smallest fixes for separate proposal. Its provider-free path lacks
+scope/policy and mandatory-targeting/finality bindings; the current provider
+disposition contract remains authoritative. Neither browser nor native acquisition
+is proven essential for every desk. Keep both unqualified-capability guards.
+Native Provider Acceptance, actual research evidence and editorial quality still
+need their applicable qualification and separate authorizations. See
+[isolated research acceptance](docs/ISOLATED-ACCEPTANCE.md) and
 [provider lifecycle](docs/PROVIDER-PROCESS-LIFECYCLE.md). Offline fixtures and
 source synchronization do not establish live production acceptance.
 

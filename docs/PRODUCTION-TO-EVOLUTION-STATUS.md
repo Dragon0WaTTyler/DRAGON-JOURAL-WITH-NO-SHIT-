@@ -1,9 +1,12 @@
 # DRAGON production-to-evolution phase status
 
-Current status after PR [#12](https://github.com/Dragon0WaTTyler/DRAGON-JOURAL-WITH-NO-SHIT-/pull/12)
-merged and independently verified: **GITHUB_RECONCILIATION_COMPLETE**.
-Authoritative supplied main at this continuation is `5dc55a45edaccffef7117ffda67a1485ff2a0e52`.
-The earlier PR #10 continuation used `4fb27be6a8e7c087f0d908abf27adf27043718cd`.
+Current status verified on 2026-12-31 after PR
+[#15](https://github.com/Dragon0WaTTyler/DRAGON-JOURAL-WITH-NO-SHIT-/pull/15)
+merged: **GITHUB_RECONCILIATION_COMPLETE**.
+Freshly fetched authoritative main is `fc2a046276d76ff88fb47c4139c976a63f11fd9b`,
+tree `963d2f7e132d060a41ddd64e43e8509e5a34adb4`.
+[Post-merge CI 52882094385](https://github.com/Dragon0WaTTyler/DRAGON-JOURAL-WITH-NO-SHIT-/actions/runs/52882094385)
+completed successfully for this exact main. This establishes source/CI status only.
 **PRODUCTION_STATUS: BLOCKED**.
 The reconciliation merge is `c76eb75a93d874d340387c4b723b05633a02102b`.
 Future development starts from freshly fetched `origin/main`; record its
@@ -13,28 +16,39 @@ and dated sections below remain historical records.
 
 ## Next acceptance priorities
 
-Focused offline SearXNG dispatch reconciliation starts from PR #12's authoritative
-merge `5dc55a45edaccffef7117ffda67a1485ff2a0e52` (tree
-`2cc9eaaa0bda3a5a012b2136850cfe048c09f2b9`). Existing local query reservations were sufficient within their
-documented host boundary. The readiness prefix now honors the returned
-reservation allowance; the current one-byte setting had no demonstrated overrun.
-See [the route matrix and upstream limitations](UNIFIED-ACQUISITION-ACCOUNTING.md#searxng-dispatch-reconciliation).
-Internal engine traffic and full acquisition remain unqualified. Candidate
-publication awaits independent review and owner authorization; production is BLOCKED.
+PR #13 merged the SearXNG dispatch reconciliation at
+`193fa670a53e6975157169fd9e1eab7dd8774e93`. Its local host reservations and
+readiness-prefix correction are merged, not awaiting publication. Internal
+engine traffic and full acquisition remain unqualified. PR #14 merged public
+synthetic editorial benchmark inputs at `74cf6bcb0e43ab8a13e588c1686ceef279f0f5af`;
+private references remain private and no human reference approval is established.
+PR #15 merged the browser-accounting boundary documentation/tests at the current
+main; it did not qualify browser accounting or change production code/configuration.
 
-1. **Native Provider Acceptance**. Qualify the existing provider lifecycle,
-   authorization, containment and runtime through the applicable bounded
-   acceptance process. A live provider attempt requires the existing explicit
-   owner authorization and separate provider authorization. See
-   [provider lifecycle](PROVIDER-PROCESS-LIFECYCLE.md) and
-   [isolated acceptance](ISOLATED-ACCEPTANCE.md).
-2. **Genuine Research Acceptance**. Following the applicable provider and
-   environment qualification, establish actual authorized acquisition,
-   mandatory research lanes, qualified primary sources and independent
-   corroboration within the existing budgets and fail-closed gates. Preserve
-   claim-level provenance and truthful incomplete outcomes.
+The [minimum genuine research assessment](MINIMUM-GENUINE-RESEARCH-ACCEPTANCE.md)
+records **BLOCKED_BY_SPECIFIC_INTEGRATION_GAPS**, with a complete 23-section
+matrix. The existing provider-free runner lacks an active shared acquisition
+scope, required source-policy binding and the actual mandatory-targeting/finality
+receipt path. Its empty seed cannot meet the current explicit provider-disposition
+contract. Offline reproduction and 581 passing focused tests establish those
+boundaries, not genuine runtime acceptance.
 
-Neither priority authorizes a live call by itself. Editorial and Arabic visual
+1. **Review the smallest concrete integration proposals separately**: reuse the
+   existing ledger, exact GET policy, durable evidence and mandatory-lane machinery.
+   No production implementation is included in this assessment. Do not expand
+   browser/provider infrastructure without a demonstrated required acquisition.
+2. **Resolve actual evidence requirements**: exact current institutional artifacts,
+   temporal/claim support and independently originated reporting. Static access
+   exists historically, but no current accepted two-lane bundle is established.
+3. **Separate authorization and capability qualification**: after the chosen path
+   is qualified and independently reviewed, consider a separately authorized
+   research preflight. Provider-backed finality still requires the existing
+   provider lifecycle and owner/provider authorizations. Native-provider acceptance
+   remains unqualified; neither native nor browser capability is proven essential
+   to every desk. Keep `ACQUISITION_BROWSER_ACCOUNTING_UNQUALIFIED` and
+   `HOST_CONTROLLED_TOOL_SUPPRESSION_UNVERIFIED` effective.
+
+None of these priorities authorizes a live call by itself. Editorial and Arabic visual
 review, a real validated PDF and EPUB, archive read-back, unattended recovery
 trials and the documented cutover remain separate acceptance milestones.
 Offline verification and repository promotion do not establish production
@@ -43,7 +57,7 @@ acceptance.
 
 | Phase | Status | Evidence and remaining dependency |
 | --- | --- | --- |
-| 1. Canonical development baseline | MERGED / VERIFIED | PR #8 integrated on main. Final Windows offline 1,607 passed / 66 skipped. Post-merge Linux CI 1,594 passed / 66 skipped / 3 warnings. Source synchronization is distinct from runtime acceptance. |
+| 1. Canonical development baseline | MERGED / VERIFIED | PRs #13, #14 and #15 merged; exact current main/tree and successful post-merge CI recorded above. PR #8 reconciliation and its test counts remain historical evidence. Source synchronization is distinct from runtime acceptance. |
 | 2. Real V5 production proof | BLOCKED | Research-only provider/retrieval trials and strict gates exist. No accepted complete real Arabic edition or human comparison. |
 | 3. Scheduler and production cutover | BLOCKED | The last documented local Codex automation was PAUSED; verify live state separately. Cutover remains subject to the acceptance plan. |
 | 4. Source intelligence and hard research | PARTIALLY VERIFIED | Origin/wire analysis, hard targeting, mandatory ladders, exact artifacts, bounded scheduling and dynamic extraction adapter exist. Fresh coverage/closure is not guaranteed. |
@@ -98,7 +112,10 @@ the 16-action executor, mandatory lanes, budget ceilings and evidence finality
 are unchanged. The frozen Terra 6.1 Medium compatibility environment is preserved.
 No SearXNG reconciliation, dynamic browser accounting, generation, acquisition,
 publication, scheduler activation or cutover is included. Production remains
-BLOCKED; independent review and owner publication authorization remain pending.
+BLOCKED. At that checkpoint independent review and owner publication authorization
+were pending; the HEAD work subsequently merged through PR #12 and SearXNG
+reconciliation through PR #13. This historical implementation paragraph grants
+no runtime acceptance.
 
 The following paragraph records the earlier PR #10 qualification, before the
 Docker/SearXNG and Terra compatibility work:
