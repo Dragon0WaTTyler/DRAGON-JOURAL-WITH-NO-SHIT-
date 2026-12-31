@@ -92,11 +92,13 @@ release ancestry is one origin. The modeled stronger serious-allegation policy
 in deep-research configuration is not a replacement for actual hard gates.
 
 Routes: `H` = public static HTML; `D` = PDF/JSON/CSV/other supported structured
-document through the ordinary fetch/extraction boundary; `Q` = existing RSS and
-local SearXNG discovery followed by exact-page acquisition. Q is not evidence.
+document through the ordinary fetch/extraction boundary; `Q` = existing RSS, local SearXNG and GDELT discovery followed by
+exact-page acquisition. Q is not evidence.
 Public RSS is enabled/PASS; SearXNG is enabled/configuration-PASS but genuine
-parsed-result readiness remains unproven here. GDELT is enabled/NOT_RUN and its
-factory does not select it; publisher sitemaps, Media Cloud and optional science
+parsed-result readiness remains unproven here. GDELT is enabled with `integration_test_status: NOT_RUN`;
+`gdelt_doc_adapter_from_config` selects it and the default chain includes it.
+GDELT supplies discovery metadata only, and genuine runtime qualification remains
+unestablished; publisher sitemaps, Media Cloud and optional science
 adapters are not qualified shortcuts. Registry `COVERED` describes routing,
 not a primary-plus-independent acceptance result.
 
@@ -171,8 +173,12 @@ persisted preflight repeats the audit. `offline_replay=True` suppresses monitori
 I/O and skips the provider; it **does not** prevent the configured deep-research
 adapter from making live queries/fetches. Running this CLI is not an offline check.
 
-The adapter factory selects public RSS plus local SearXNG, with optional GDELT
-only if qualified. It can resolve a locally enabled readiness-bound browser even
+The default `DiscoveryAdapterChain` includes public RSS, local SearXNG and
+GDELT. Discovery dispatch includes GDELT when no backend filter is supplied or
+when `gdelt-doc` is selected. GDELT returns discovery metadata only; exact-page
+acquisition and validation remain necessary, and genuine runtime qualification
+is unestablished. The upcoming run-bound integration must include GDELT in its
+acquisition authorization and accounting boundary. It can resolve a locally enabled readiness-bound browser even
 when the tracked fallback is disabled; tracked configuration alone is not proof
 that a particular host cannot launch it. No local browser runtime was launched.
 
