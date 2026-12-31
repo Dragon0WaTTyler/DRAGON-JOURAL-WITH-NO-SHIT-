@@ -310,3 +310,13 @@ unfinished reservations independently. No production scope is selected implicitl
 Failure-only native responses and diagnostics retain their existing handling.
 Regression counts, exact commit, complete diff and recovery bundle are recorded
 in the private publication packet; fixtures remain labeled offline verification.
+
+## Dynamic browser accounting decision
+
+The [offline browser boundary review](DYNAMIC-BROWSER-ACQUISITION-ACCOUNTING.md)
+retains `ACQUISITION_BROWSER_ACCOUNTING_UNQUALIFIED`. Existing same-host routing
+and post-render content limits do not establish shared per-dispatch reservations
+and bounded HTTP response-body consumption. No production code or new route is
+introduced. The review distinguishes navigation, redirects, subresources, JS,
+caches and background activity, and records the missing worker/ledger protocol.
+Mock and synthetic-process evidence does not qualify actual browser traffic.

@@ -149,3 +149,14 @@ human review of the complete skill checklist on an approved real editorial
 bundle. It cannot be inferred from synthetic tests or interactive tool
 availability. Other roadmap phases keep their recorded status. Windows remains
 the production owner and **PRODUCTION_BLOCKED** remains in force.
+
+## Dynamic browser accounting continuation — 2026-12-31
+
+Fresh main `74cf6bcb0e43ab8a13e588c1686ceef279f0f5af` (PR #14), tree
+`89c4d960b2b4a48f1572135ff50ad1e38dc60235`, is the base of the focused
+[dynamic browser accounting decision](DYNAMIC-BROWSER-ACQUISITION-ACCOUNTING.md).
+No supported complete reservation/body-enforcement route is established;
+`ACQUISITION_BROWSER_ACCOUNTING_UNQUALIFIED` remains effective. This is a
+blocked accounting decision supported by offline fixtures and installed-source
+inspection; browser runtime and production acceptance do not advance. Earlier
+entries retain their historical context. PRODUCTION_STATUS: BLOCKED.
