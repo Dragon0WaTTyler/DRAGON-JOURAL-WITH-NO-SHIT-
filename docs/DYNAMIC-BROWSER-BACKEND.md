@@ -130,3 +130,11 @@ Implementation: `browser_protocol.py`, `browser_windows.py`,
 `browser_worker.py`, `dynamic_browser.py`, the existing discovery fallback and
 executor binding. Controls are covered by `tests/test_v5_dynamic_browser.py`;
 public/runtime token proof is captured separately from network-free tests.
+
+## Shared acquisition scope
+
+Security/readiness qualification does not establish acquisition accounting.
+The [browser accounting decision](DYNAMIC-BROWSER-ACQUISITION-ACCOUNTING.md)
+keeps the normal extractor blocked before readiness/worker launch in an active
+shared acquisition scope. Historical out-of-scope behavior is not a budgeted
+route. Rendered-content and pipe limits do not bound HTTP response-body bytes.
