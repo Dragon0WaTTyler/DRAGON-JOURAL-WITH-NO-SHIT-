@@ -9,6 +9,41 @@
 
 ## Reading this document
 
+### Minimum genuine research assessment — 2026-12-31
+
+**[REMOTE / VERIFIED SOURCE]** Fresh origin/main is
+`fc2a046276d76ff88fb47c4139c976a63f11fd9b`, tree
+`963d2f7e132d060a41ddd64e43e8509e5a34adb4`. PR #13 merged SearXNG dispatch
+reconciliation at `193fa670a53e6975157169fd9e1eab7dd8774e93`; PR #14 merged
+public synthetic editorial benchmark inputs at
+`74cf6bcb0e43ab8a13e588c1686ceef279f0f5af`; PR #15 merged browser-accounting
+boundary documentation/tests at current main. Private benchmark references,
+reviewer material and approval records remain private. No human reference
+approval is inferred. Post-merge CI 52882094385 completed successfully on the
+exact current main; this is not production or research acceptance.
+
+**[OFFLINE ASSESSMENT]** The
+[23-section capability matrix and critical path](docs/MINIMUM-GENUINE-RESEARCH-ACCEPTANCE.md)
+return **BLOCKED_BY_SPECIFIC_INTEGRATION_GAPS**. The existing provider-free
+runner does not activate shared accounting, bind required source GET policies,
+or record actual mandatory targeting/finality on its empty-seed branch. A
+network-denied temporary fixture reproduces the omissions; ordinary recovery
+correctly remains required. The current finality contract's explicit provider
+disposition/audit requirement cannot be manufactured or silently removed for a
+provider-free attempt. Existing provider-backed acceptance remains subject to
+provider/environment qualification and separate authorization.
+
+Focused offline verification: 581 passed, zero skipped/failed, zero network
+attempts. Thirty complete historical acceptance bundles and all 28 files in a
+preserved institutional diagnostic manifest reverify read-only; incomplete bundles
+are not promoted. Historical static institutional/PDF access is demonstrated,
+current claim/date quality and independent reporting origins remain unaccepted.
+Browser/native capability is not proven essential to every section. Preserve
+both unqualified guards; propose only concrete integration fixes separately.
+No production code/configuration/tests were changed; no live research, generation,
+publication, merge, schedule activation or cutover occurred. Independent review
+of this new documentation candidate remains required. **PRODUCTION_STATUS: BLOCKED.**
+
 ### Native provider continuation — 2026-12-30
 
 **[OFFLINE CORRECTION]** Independent review found a cached-preparation parent
