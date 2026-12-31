@@ -1,0 +1,722 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EVALUATION_ONLY editorial batch; production article item reused unchanged",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "mode",
+    "synthetic",
+    "cases",
+    "priority_order",
+    "priority_reason"
+  ],
+  "properties": {
+    "mode": {
+      "const": "EVALUATION_ONLY"
+    },
+    "synthetic": {
+      "const": true
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "case_id",
+          "decision",
+          "claim_locators",
+          "editorial_note"
+        ],
+        "properties": {
+          "case_id": {
+            "enum": [
+              "MA-WATER",
+              "INT-CORRIDOR",
+              "SCI-COHORT",
+              "ECON-INDEX",
+              "MA-SERVICE"
+            ]
+          },
+          "decision": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "section_id": {
+                "type": "string",
+                "enum": [
+                  "front",
+                  "siyasa_dawla",
+                  "iqtisad_flous",
+                  "mojtama3",
+                  "ta3lim",
+                  "se77a",
+                  "3adl_7o9o9",
+                  "bi2a_manakh",
+                  "bniya_transport",
+                  "meknes_local",
+                  "filastin_middle_east",
+                  "africa_sahel",
+                  "world",
+                  "business_companies",
+                  "technology",
+                  "science",
+                  "sport",
+                  "culture",
+                  "adab",
+                  "history",
+                  "investigations",
+                  "opinion",
+                  "service"
+                ]
+              },
+              "section": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ACTIVE",
+                  "SKIPPED"
+                ]
+              },
+              "headline": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "standfirst": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "byline": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "body": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "source_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "research_candidate_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "story_key": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "story_type": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "ANALYSIS",
+                  "CULTURE",
+                  "DATA",
+                  "DOCUMENT_PUBLIC_RECORD",
+                  "FACT_CHECK",
+                  "HISTORY",
+                  "INVESTIGATION",
+                  "NEWS",
+                  "SCIENCE",
+                  "SECTION_OPENER",
+                  null
+                ]
+              },
+              "claims": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "claim_type": {
+                      "type": "string",
+                      "enum": [
+                        "date",
+                        "person",
+                        "organization",
+                        "number",
+                        "statistic",
+                        "study",
+                        "political",
+                        "general"
+                      ]
+                    },
+                    "classification": {
+                      "type": "string",
+                      "enum": [
+                        "FACT",
+                        "CLAIM",
+                        "DISPUTED",
+                        "UNKNOWN",
+                        "ESTIMATE"
+                      ]
+                    },
+                    "source_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "attribution": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "material": {
+                      "type": "boolean"
+                    },
+                    "fact_key": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "value": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "independent_evidence_unavailable_reason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "claim_type",
+                    "classification",
+                    "source_ids",
+                    "attribution",
+                    "material",
+                    "fact_key",
+                    "value",
+                    "independent_evidence_unavailable_reason"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "editorial_elements": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "lead": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "nut_graf": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "verified_facts": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "context": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "uncertainty": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "consequences": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "next_steps": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "lead",
+                  "nut_graf",
+                  "verified_facts",
+                  "context",
+                  "uncertainty",
+                  "consequences",
+                  "next_steps"
+                ],
+                "additionalProperties": false
+              },
+              "investigation_checks": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "serious_accountability_claim": {
+                    "type": "boolean"
+                  },
+                  "counter_evidence_checked": {
+                    "type": "boolean"
+                  },
+                  "response_status": {
+                    "type": "string",
+                    "enum": [
+                      "NOT_APPLICABLE",
+                      "SOUGHT",
+                      "RECEIVED",
+                      "DECLINED",
+                      "NO_RESPONSE"
+                    ]
+                  },
+                  "publication_ready": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "serious_accountability_claim",
+                  "counter_evidence_checked",
+                  "response_status",
+                  "publication_ready"
+                ],
+                "additionalProperties": false
+              },
+              "investigation_data": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "question": {
+                    "type": "string"
+                  },
+                  "entities": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "entity_id": {
+                          "type": "string"
+                        },
+                        "entity_type": {
+                          "type": "string",
+                          "enum": [
+                            "Person",
+                            "Organization",
+                            "Company",
+                            "PublicBody",
+                            "Asset",
+                            "Address",
+                            "Identifier",
+                            "Contract",
+                            "Payment",
+                            "Ownership",
+                            "Directorship",
+                            "CourtCase"
+                          ]
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "aliases": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "confidence": {
+                          "type": "string",
+                          "enum": [
+                            "HIGH",
+                            "MEDIUM",
+                            "LOW",
+                            "UNKNOWN"
+                          ]
+                        },
+                        "source_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "entity_id",
+                        "entity_type",
+                        "name",
+                        "aliases",
+                        "confidence",
+                        "source_ids"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "relationships": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "from_entity_id": {
+                          "type": "string"
+                        },
+                        "to_entity_id": {
+                          "type": "string"
+                        },
+                        "relationship_type": {
+                          "type": "string"
+                        },
+                        "source_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "confidence": {
+                          "type": "string",
+                          "enum": [
+                            "HIGH",
+                            "MEDIUM",
+                            "LOW",
+                            "UNKNOWN"
+                          ]
+                        },
+                        "ambiguity": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "from_entity_id",
+                        "to_entity_id",
+                        "relationship_type",
+                        "source_ids",
+                        "confidence",
+                        "ambiguity"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "contracts": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "contract_id": {
+                          "type": "string"
+                        },
+                        "buyer_entity_id": {
+                          "type": "string"
+                        },
+                        "supplier_entity_id": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number"
+                        },
+                        "currency": {
+                          "type": "string"
+                        },
+                        "award_date": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "amendments": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          }
+                        },
+                        "execution_status": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "source_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "contract_id",
+                        "buyer_entity_id",
+                        "supplier_entity_id",
+                        "amount",
+                        "currency",
+                        "award_date",
+                        "amendments",
+                        "execution_status",
+                        "source_ids"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "timeline": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "event_id": {
+                          "type": "string"
+                        },
+                        "date": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "source_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "event_id",
+                        "date",
+                        "description",
+                        "source_ids"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "archive_references": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "source_id": {
+                          "type": "string"
+                        },
+                        "canonical_url": {
+                          "type": "string"
+                        },
+                        "retrieved_at": {
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "type": "string"
+                        },
+                        "archive_locator": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "source_id",
+                        "canonical_url",
+                        "retrieved_at",
+                        "sha256",
+                        "archive_locator"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "leads": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "description": {
+                          "type": "string"
+                        },
+                        "confidence": {
+                          "type": "string",
+                          "enum": [
+                            "HIGH",
+                            "MEDIUM",
+                            "LOW",
+                            "UNKNOWN"
+                          ]
+                        },
+                        "source_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "not_proof_of_wrongdoing": {
+                          "type": "boolean",
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "description",
+                        "confidence",
+                        "source_ids",
+                        "not_proof_of_wrongdoing"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "material_uncertainties": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "question",
+                  "entities",
+                  "relationships",
+                  "contracts",
+                  "timeline",
+                  "archive_references",
+                  "leads",
+                  "material_uncertainties"
+                ],
+                "additionalProperties": false
+              },
+              "skip_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "repair_skip_reason_code": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "CANDIDATE_REMOVED",
+                  "EVIDENCE_RETRACTED",
+                  "SOURCE_INVALIDATED",
+                  null
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "section_id",
+              "section",
+              "status",
+              "headline",
+              "standfirst",
+              "byline",
+              "body",
+              "source_ids",
+              "research_candidate_id",
+              "story_key",
+              "claims",
+              "story_type",
+              "editorial_elements",
+              "skip_reason",
+              "investigation_checks",
+              "investigation_data",
+              "repair_skip_reason_code"
+            ],
+            "additionalProperties": false
+          },
+          "claim_locators": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "claim_index",
+                "locators",
+                "derivation"
+              ],
+              "properties": {
+                "claim_index": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "locators": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1
+                },
+                "derivation": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "editorial_note": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "priority_order": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "MA-WATER",
+          "INT-CORRIDOR",
+          "SCI-COHORT",
+          "ECON-INDEX",
+          "MA-SERVICE"
+        ]
+      },
+      "minItems": 5,
+      "maxItems": 5,
+      "uniqueItems": true
+    },
+    "priority_reason": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

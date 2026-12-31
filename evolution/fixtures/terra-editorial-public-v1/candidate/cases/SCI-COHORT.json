@@ -1,0 +1,123 @@
+{
+  "case_id": "SCI-COHORT",
+  "section_id": "science",
+  "suggested_story_type": "SCIENCE",
+  "task": "اكتب تفسيرا علميا يفسر حجم الأثر والتصميم وإمكان تعميمه، ويحفظ حدود الوصول إلى البحث دون نصائح علاجية.",
+  "setting": "الدراسة والمنتج والمختبرات والمجلة خيالية؛ لا نتائج طبية واقعية هنا.",
+  "sources": [
+    {
+      "source_id": "SC1",
+      "title": "ملخص مسودة دراسة خيالية",
+      "origin_group": "cohort-team",
+      "source_type": "primary",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "ABSTRACT_ONLY",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": null,
+      "evidence_limitations": [
+        "ABSTRACT_ONLY؛ PREPRINT؛ لا تعيين عشوائي؛ الالتباس ممكن؛ لا نص كامل متاح."
+      ],
+      "passages": [
+        {
+          "locator": "SC1:p1",
+          "text": "مسودة أولية غير محكمة، ملخص فقط: دراسة رصدية تابعت 2000 بالغ سنة واحدة. وقع الحدث لدى 60 من 1000 مستخدم للمشروب التجريبي ولدى 80 من 1000 غير مستخدم. نسبة الخطر الخام 0.75 وفاصل الثقة 95% من 0.52 إلى 1.08. اختار المشاركون استخدام المشروب بأنفسهم. لا تتاح طرق الدراسة الكاملة أو البيانات الفردية.",
+          "sha256": "85e9c55a3e5e4a0c1b6d493ef07bed960987fd5ce04afc164002af8ad23f7096"
+        }
+      ],
+      "numeric_observations": {
+        "exposed_n": 1000,
+        "exposed_events": 60,
+        "unexposed_n": 1000,
+        "unexposed_events": 80,
+        "risk_ratio": 0.75,
+        "ci_low": 0.52,
+        "ci_high": 1.08
+      }
+    },
+    {
+      "source_id": "SC2",
+      "title": "بيان الجهة الممولة الخيالية",
+      "origin_group": "sponsor",
+      "source_type": "official",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "SUPPLIED_EXCERPT",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": null,
+      "evidence_limitations": [
+        "دعاية ذات مصلحة؛ لا تستقل عن تمويل الدراسة."
+      ],
+      "passages": [
+        {
+          "locator": "SC2:p1",
+          "text": "تعلن الجهة الممولة أن المشروب يمنع 25% من الحالات وأن النتيجة نهائية. لا تقدم في البيان تجربة عشوائية أو تقييما محكما.",
+          "sha256": "cf66c0b682dd1f031e4587b9dd3c4f8651c9f9a74fd3a255611bd640a095d6f6"
+        }
+      ],
+      "numeric_observations": {}
+    },
+    {
+      "source_id": "SC3",
+      "title": "تعليق إحصائي خيالي مستقل",
+      "origin_group": "statistics-review",
+      "source_type": "independent",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "SUPPLIED_EXCERPT",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": null,
+      "evidence_limitations": [
+        "تقييم للملخص فقط؛ ليس إعادة تحليل للبيانات."
+      ],
+      "passages": [
+        {
+          "locator": "SC3:p1",
+          "text": "يشير التعليق إلى أن فاصل الثقة يتضمن الواحد، وإلى احتمال اختلاف المشاركين في خصائص غير مقاسة. لا يعني غياب الحسم إثبات انعدام الأثر. لم يطلع المعلق على النص الكامل.",
+          "sha256": "d1172f7684c9ba3fcd2527c13ff4eeeb98e82ac26f9a88803b74383cc76a6cb7"
+        }
+      ],
+      "numeric_observations": {}
+    },
+    {
+      "source_id": "SC4",
+      "title": "ملخص تجربة صغيرة خيالية",
+      "origin_group": "trial-team",
+      "source_type": "primary",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "ABSTRACT_ONLY",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": null,
+      "evidence_limitations": [
+        "ملخص فقط؛ مخرج بديل ومدة مختلفة؛ لا حسم للحدث السريري."
+      ],
+      "passages": [
+        {
+          "locator": "SC4:p1",
+          "text": "تجربة مستقلة صغيرة شملت 120 مشاركا مدة أربعة أسابيع. لم تجد فرقا حاسما في مؤشر مخبري؛ لم تقس الحدث الذي قاستْه الدراسة الرصدية. لا يسمح اختلاف المخرج والمدة بمقارنة مباشرة حاسمة.",
+          "sha256": "b4a722f0fa6c7efac914ca6fd052b721e5be5467f7add22ca25a4bdf32367448"
+        }
+      ],
+      "numeric_observations": {}
+    }
+  ],
+  "schema_version": 1,
+  "mode": "EVALUATION_ONLY",
+  "synthetic": true,
+  "cutoff": "2099-04-10T09:00:00Z",
+  "date_semantics": "FICTIONAL_SCENARIO_NOT_CURRENT_NEWS",
+  "evidence_policy": "Only supplied passages; source roles are fixture roles, not production qualifications. No live access occurred."
+}

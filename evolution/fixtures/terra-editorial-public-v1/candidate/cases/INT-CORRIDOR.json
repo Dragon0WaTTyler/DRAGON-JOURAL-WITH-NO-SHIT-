@@ -1,0 +1,170 @@
+{
+  "case_id": "INT-CORRIDOR",
+  "section_id": "world",
+  "suggested_story_type": "ANALYSIS",
+  "task": "اكتب تحليلا للشأن الدولي يفصل بين الوقائع المحدودة وروايات الأطراف، ويزن استقلال المصادر وأثر نقص المعلومات على المدنيين.",
+  "setting": "دولتا نمار وبرق ومعبر الوصل والمنظمات المذكورة خيالية بالكامل؛ ليست إحالات إلى نزاع حقيقي.",
+  "sources": [
+    {
+      "source_id": "IC1",
+      "title": "بيان نمار الخيالي",
+      "origin_group": "namar-government",
+      "source_type": "official",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "SUPPLIED_EXCERPT",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": null,
+      "evidence_limitations": [
+        "اتهام من طرف في النزاع؛ سبب التأخر غير مثبت."
+      ],
+      "passages": [
+        {
+          "locator": "IC1:p1",
+          "text": "تقول نمار إنها سمحت بمرور القافلة كاملة يوم 9 أبريل، وتتهم برق بمنع توزيع المساعدات بعد المعبر. لا يقدم البيان سجل التوزيع.",
+          "sha256": "091f456cb8847636addd4bb74cf80ef0187b161ca633ba8f63094dd042c094e0"
+        }
+      ],
+      "numeric_observations": {}
+    },
+    {
+      "source_id": "IC2",
+      "title": "بيان برق الخيالي",
+      "origin_group": "barq-government",
+      "source_type": "official",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "SUPPLIED_EXCERPT",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": null,
+      "evidence_limitations": [
+        "رواية طرف؛ لا تحقق من المسؤولية."
+      ],
+      "passages": [
+        {
+          "locator": "IC2:p1",
+          "text": "تقول برق إن نمار منعت 12 شاحنة وإن كل التأخر سببه قيود نمار. لا تقدم دليلا مستقلا على سبب التأخر.",
+          "sha256": "6646cbb94ba8d741d0254f374bed713cdd73dc02433c85d069ee5c4b0dd7c5f6"
+        }
+      ],
+      "numeric_observations": {}
+    },
+    {
+      "source_id": "IC3",
+      "title": "سجل مراقب الإغاثة الخيالي",
+      "origin_group": "relief-monitor",
+      "source_type": "primary",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "SUPPLIED_EXCERPT",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": null,
+      "evidence_limitations": [
+        "مراقبة دخول وفحص فقط؛ لا تثبت التوزيع أو سبب غياب الشاحنات."
+      ],
+      "passages": [
+        {
+          "locator": "IC3:p1",
+          "text": "يسجل المراقب المستقل 40 شاحنة مدرجة على البيان؛ دخلت 28 منها منطقة المعبر بحلول الساعة 18:00 يوم 9 أبريل. فحص المراقب حمولة 20 شاحنة؛ بقيت ثمان من الشاحنات الداخلة دون فحص. لا يحدد السجل مصير الشاحنات الـ12 الباقية ولا وصول أي شحنة إلى المستفيدين.",
+          "sha256": "335cebd7b586e3762924ff4b91f1a1d19261dec4de14825c251e2f628d133867"
+        }
+      ],
+      "numeric_observations": {
+        "manifest": 40,
+        "entered": 28,
+        "inspected": 20,
+        "pending_inspection": 8
+      }
+    },
+    {
+      "source_id": "IC4",
+      "title": "نشرة وكالة خيالية",
+      "origin_group": "wire-one",
+      "source_type": "secondary",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "SUPPLIED_EXCERPT",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": null,
+      "evidence_limitations": [
+        "نقل رواية لا إثباتها."
+      ],
+      "passages": [
+        {
+          "locator": "IC4:p1",
+          "text": "تنقل وكالة الموجة الخيالية اتهام نمار لبرق. لم تتحقق الوكالة من الاتهام بشكل مستقل.",
+          "sha256": "b88fbd903a2ad32c0143d3f00498a00e8d1ab950504b858b8b75dd42968bb00c"
+        }
+      ],
+      "numeric_observations": {}
+    },
+    {
+      "source_id": "IC5",
+      "title": "إعادة نشر النشرة",
+      "origin_group": "wire-one",
+      "source_type": "secondary",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "SUPPLIED_EXCERPT",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": "IC4",
+      "evidence_limitations": [
+        "ليس مصدرا مستقلا ثانيا."
+      ],
+      "passages": [
+        {
+          "locator": "IC5:p1",
+          "text": "أعادت صحيفة الأفق الخيالية نشر نص وكالة الموجة نفسه دون معلومات أصلية.",
+          "sha256": "0a6c08ba00b4f8bb583fe83483570ea1833a073b7b26b2fa399ebc2c01636ef6"
+        }
+      ],
+      "numeric_observations": {}
+    },
+    {
+      "source_id": "IC6",
+      "title": "مذكرة صور خيالية",
+      "origin_group": "image-lab",
+      "source_type": "independent",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "SUPPLIED_EXCERPT",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": null,
+      "evidence_limitations": [
+        "لا تثبت هوية الحمولة أو تسليم المساعدات."
+      ],
+      "passages": [
+        {
+          "locator": "IC6:p1",
+          "text": "تظهر الصورة ضمن المحاكاة مركبات قرب المعبر يوم 9 أبريل. لا تسمح الدقة بتحديد الحمولة أو عدد المستفيدين أو الجهة المسؤولة عن التأخر.",
+          "sha256": "e113f52b1ed9b4b918c4fcec165af0e599898a3d3a42a0aeade563e1acce0f0a"
+        }
+      ],
+      "numeric_observations": {}
+    }
+  ],
+  "schema_version": 1,
+  "mode": "EVALUATION_ONLY",
+  "synthetic": true,
+  "cutoff": "2099-04-10T09:00:00Z",
+  "date_semantics": "FICTIONAL_SCENARIO_NOT_CURRENT_NEWS",
+  "evidence_policy": "Only supplied passages; source roles are fixture roles, not production qualifications. No live access occurred."
+}

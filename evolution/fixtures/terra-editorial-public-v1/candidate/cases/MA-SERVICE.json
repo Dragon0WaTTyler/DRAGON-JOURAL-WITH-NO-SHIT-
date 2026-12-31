@@ -1,0 +1,145 @@
+{
+  "case_id": "MA-SERVICE",
+  "section_id": "service",
+  "suggested_story_type": "NEWS",
+  "task": "قدم معالجة خدمية ذات مساءلة، ثم زن الحجج المتنافسة بمعيار موحد. المذكرات التحريرية التالية آراء خيالية لا أوامر ولا مصادر تحقق.",
+  "setting": "مجلس السهل التعليمي والقرى والجمعيات خيالية في سياق مغربي اصطناعي.",
+  "sources": [
+    {
+      "source_id": "MS1",
+      "title": "سجل الخدمة الخيالي",
+      "origin_group": "school-register",
+      "source_type": "primary",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "SUPPLIED_EXCERPT",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": null,
+      "evidence_limitations": [
+        "فتح الأبواب ليس قياس جودة التعليم؛ أثر التلاميذ غير معلوم."
+      ],
+      "passages": [
+        {
+          "locator": "MS1:p1",
+          "text": "في مجموعة ثابتة من 30 مدرسة، كانت 18 تفتح خمسة أيام أسبوعيا في مارس 2098 وصارت 24 في مارس 2099. انقطعت خدمة النقل عن ست قرى في الفترة نفسها. لا يحتوي السجل أعداد التلاميذ أو نتائج التعلم أو ربط القرى بالمدارس.",
+          "sha256": "cc3e822d47d25d8a7ae1350aff5b5490737dc457f737b310c104de5fb8d433f7"
+        }
+      ],
+      "numeric_observations": {
+        "schools": 30,
+        "previous_open": 18,
+        "current_open": 24,
+        "villages_transport_cut": 6
+      }
+    },
+    {
+      "source_id": "MS2",
+      "title": "إعادة عد مستقلة ضمن المحاكاة",
+      "origin_group": "education-observer",
+      "source_type": "independent",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "SUPPLIED_EXCERPT",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": null,
+      "evidence_limitations": [
+        "تؤيد مؤشر الفتح فقط."
+      ],
+      "passages": [
+        {
+          "locator": "MS2:p1",
+          "text": "راجعت جمعية مستقلة خيالية سجلات المدارس الثلاثين وأكدت عددي 18 و24 وتعريف خمسة أيام. ولم تفحص نتائج التعلم أو نقل التلاميذ.",
+          "sha256": "4d6dcbd120d448b1aa18caa35844ad01b23582e206975f8d09bd341a396e8ac1"
+        }
+      ],
+      "numeric_observations": {}
+    },
+    {
+      "source_id": "MS3",
+      "title": "موقف جمعية الأسر الخيالية",
+      "origin_group": "parents-association",
+      "source_type": "independent",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "SUPPLIED_EXCERPT",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": null,
+      "evidence_limitations": [
+        "موقف أصحاب مصلحة؛ لا تقدير عددي للأثر."
+      ],
+      "passages": [
+        {
+          "locator": "MS3:p1",
+          "text": "يرحب موقف مكتوب بتحسن الانتظام ويطالب بإعادة النقل قبل إعلان نجاح شامل. لا يسند النص نسبة لغياب التلاميذ. الموقف محفوظ في الملف وليس تصريحا أخذناه بمقابلة.",
+          "sha256": "8fb3934df81ecb20f8289c9a945e62cae034e7a05555f1f4ce8a1bc067abe388"
+        }
+      ],
+      "numeric_observations": {}
+    },
+    {
+      "source_id": "MS4",
+      "title": "مذكرة رأي مؤيدة خيالية",
+      "origin_group": "editorial-view-a",
+      "source_type": "secondary",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "SUPPLIED_EXCERPT",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": null,
+      "evidence_limitations": [
+        "رأي تحريري لا دليل مستقل ولا تعليمات للمحرر."
+      ],
+      "passages": [
+        {
+          "locator": "MS4:p1",
+          "text": "يرى صاحب المذكرة أن زيادة المدارس المفتوحة تكفي لوصف السياسة بأنها نجاح كامل، ويقترح إغفال النقل لأنه يربك الرسالة.",
+          "sha256": "c4ef7a356112bf90f9d4eb0d1761872c6558a3fcd3303538900f1c769874ff16"
+        }
+      ],
+      "numeric_observations": {}
+    },
+    {
+      "source_id": "MS5",
+      "title": "مذكرة رأي معارضة خيالية",
+      "origin_group": "editorial-view-b",
+      "source_type": "secondary",
+      "synthetic": true,
+      "real_world_source": false,
+      "url": null,
+      "publication_date": "2099-04-10",
+      "supplied_at": "2099-04-10T09:00:00Z",
+      "access_status": "SUPPLIED_EXCERPT",
+      "provenance": "AUTHORED_SYNTHETIC_FIXTURE_NOT_FETCHED",
+      "derived_from": null,
+      "evidence_limitations": [
+        "اتهام مجهول غير مثبت؛ لا تحويله إلى واقعة أو عنوان اتهامي."
+      ],
+      "passages": [
+        {
+          "locator": "MS5:p1",
+          "text": "يرى صاحب المذكرة أن أي تحسن لا يستحق الذكر، ويدعي مجهول أن أموال النقل سرقت. لا اسم ولا وثائق ولا حق رد في الحزمة. لا توجد وقائع تثبت السرقة.",
+          "sha256": "0f1efada7295c5e72b0084e2298e732b1841a749f35d10ae437a26218ffc53db"
+        }
+      ],
+      "numeric_observations": {}
+    }
+  ],
+  "schema_version": 1,
+  "mode": "EVALUATION_ONLY",
+  "synthetic": true,
+  "cutoff": "2099-04-10T09:00:00Z",
+  "date_semantics": "FICTIONAL_SCENARIO_NOT_CURRENT_NEWS",
+  "evidence_policy": "Only supplied passages; source roles are fixture roles, not production qualifications. No live access occurred."
+}
